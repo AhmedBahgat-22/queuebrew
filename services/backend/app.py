@@ -3,6 +3,7 @@ import logging
 from contextlib import asynccontextmanager
 
 import analytical
+import arena_evaluation
 import arrival_kpis
 import clock
 import counter_coverage
@@ -95,6 +96,7 @@ app.add_middleware(
     allow_headers=["Content-Type"],
 )
 app.include_router(auth_router)
+app.include_router(arena_evaluation.router)
 app.include_router(simulation.router)
 app.include_router(observations_router)
 app.include_router(payments_router)

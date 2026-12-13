@@ -14,6 +14,7 @@ const coveredRoutes = [
   "GET /api/admin/kpis/arrival-coverage",
   "POST /api/admin/config",
   "GET /api/admin/model",
+  "POST /api/admin/analytical-what-if",
   "GET /api/admin/model/stopwatch",
   "POST /api/admin/model/stopwatch",
   "GET /api/admin/shift-plan",
@@ -1858,5 +1859,37 @@ test("admins replay and export only arrivals available at the selected local cut
     }
   } finally {
     try { await api.post(root + "/api/simulation", { data: { enabled: false } }); } finally { await context.close(); }
+  }
+});
+
+test("admins calculate stable and unstable analytical waits", async ({ browser, request }, testInfo) => {
+  const path = "/api/admin/analytical-what-if";
+  const input = { arrivalsPerHour: 30, serviceSeconds: 60, servers: 1 };
+  expect((await request.post(apiURL + path, { data: input })).status()).toBe(401);
+  const staff = await apiAs("analytical-staff@queuebrew.test", "staff");
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  try {
+    expect((await staff.post(path, { data: input })).status()).toBe(403);
+    await signIn(context, ADMIN, "admin");
+    const page = await context.newPage();
+    await page.goto(surfaces.admin);
+    await page.getByRole("button", { name: "Model", exact: true }).click();
+    const tool = page.getByRole("region", { name: "Analytical What-if" });
+    await tool.getByRole("button", { name: "Calculate" }).press("Enter");
+    await expect(tool.getByRole("status")).toContainText("1 min");
+    await expect(tool.getByRole("status")).toContainText("50%");
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      expect((await tool.getByRole("button", { name: "Calculate" }).boundingBox())?.height).toBeGreaterThanOrEqual(44);
+      const results = await new AxeBuilder({ page }).include('[aria-labelledby="analytical-title"]')
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+      expect(results.violations).toEqual([]);
+      await tool.screenshot({ path: testInfo.outputPath(`analytical-${width}.png`) });
+    }
+    await tool.getByLabel("Arrivals per hour").fill("60");
+    await tool.getByRole("button", { name: "Calculate" }).click();
+    await expect(tool.getByRole("status")).toContainText("Unstable");
+  } finally {
+    await Promise.all([staff.dispose(), context.close()]);
   }
 });

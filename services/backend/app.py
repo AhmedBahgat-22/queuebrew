@@ -21,6 +21,7 @@ from observations import limit_heavy_read
 from observations import router as observations_router
 from payments import router as payments_router
 from shifts import router as shifts_router
+from surveys import router as surveys_router
 
 
 class IdleCircuitLogFilter(logging.Filter):
@@ -90,6 +91,7 @@ app.include_router(simulation.router)
 app.include_router(observations_router)
 app.include_router(payments_router)
 app.include_router(shifts_router)
+app.include_router(surveys_router)
 
 
 @app.exception_handler(HTTPException)

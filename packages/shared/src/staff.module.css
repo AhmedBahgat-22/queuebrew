@@ -307,3 +307,100 @@
     flex-wrap: wrap;
   }
 }
+
+.survey {
+  max-width: 630px;
+  margin-top: 14px;
+}
+
+.survey h3 {
+  margin: 12px 0;
+  font-size: 18px;
+  line-height: 1.45;
+}
+
+.surveyButton,
+.surveyPrimary {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid #75829a;
+  border-radius: 10px;
+  background: #fff;
+  color: #253047;
+  font: inherit;
+  font-weight: 650;
+}
+
+.surveyPrimary {
+  border-color: #244bc7;
+  background: #244bc7;
+  color: #fff;
+}
+
+.surveyPrimary:hover:not(:disabled) {
+  background: #1c3da8;
+}
+
+.survey button:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+
+.surveyActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.survey > .surveyButton {
+  margin-top: 12px;
+}
+
+.surveyAnswers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
+  gap: 6px;
+  min-width: 0;
+  margin: 10px 0;
+  padding: 0;
+  border: 0;
+}
+
+.surveyChoice {
+  position: relative;
+  display: grid;
+  min-height: 48px;
+}
+
+.surveyChoice input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.surveyChoice span {
+  display: grid;
+  place-items: center;
+  border: 1px solid #75829a;
+  border-radius: 10px;
+  color: #253047;
+  font-size: 20px;
+  font-weight: 650;
+}
+
+.surveyChoice input:checked + span {
+  border: 2px solid #244bc7;
+  background: #edf3ff;
+  font-weight: 750;
+}
+
+.surveyChoice input:focus-visible + span {
+  outline: 3px solid #193da9;
+  outline-offset: 2px;
+}

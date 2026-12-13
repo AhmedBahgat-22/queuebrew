@@ -6,6 +6,7 @@ import { apiFetch, POLL_INTERVAL_MS, postJson } from "./api";
 import { AppHeader } from "./AppHeader";
 import { AccountMenu } from "./auth";
 import { formatWait, useAppConfig } from "./cafeteria";
+import { StaffSurvey } from "./StaffSurvey";
 import styles from "./staff.module.css";
 import { type Action, ActionList, StaffingLine, type TodayPlan } from "./today";
 
@@ -132,7 +133,7 @@ export function StaffConsole({ backHref, headerActions }: { backHref?: string; h
 
               <section className={`${styles.card} ${styles.register}`} aria-labelledby="register-heading">
                 <div>
-                  <h2 id="register-heading">Register</h2>
+                  <h2 id="register-heading" tabIndex={-1}>Register</h2>
                   <p className={styles.detail}>Record each customer or group after they pay.</p>
                   {today.mode === "simulation" && <p className={styles.notice}>Simulation mode is on. Payments are saved to simulation history.</p>}
                 </div>
@@ -157,6 +158,8 @@ export function StaffConsole({ backHref, headerActions }: { backHref?: string; h
                 {error && <p className={styles.error} role="alert">{error}</p>}
               </section>
             </div>
+
+            <StaffSurvey mode={today.mode} />
 
             <div className={styles.overview}>
               <section className={`${styles.card} ${styles.staffing}`} aria-labelledby="staffing-heading">

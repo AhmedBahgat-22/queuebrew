@@ -63,6 +63,10 @@ def post_observation(body: dict) -> None:
     post_json("/api/observations", body)
 
 
+def post_heartbeat(stream_id: str) -> None:
+    post_json("/api/observations/heartbeat", {"streamId": stream_id})
+
+
 def post_entries(body: dict) -> None:
     post_json("/api/simulation/observations", body)
 
@@ -123,6 +127,7 @@ def main(stop: Event | None = None) -> None:
             with serial.Serial(port, BAUD, timeout=2) as device:
                 announce(f"Card connected on {port}. Sensor bridge -> {API_URL}")
                 warned_foreign_output = False
+                stream_id = str(uuid.uuid4())
                 while not stop.is_set():
                     raw = device.readline().decode("utf-8", errors="replace").strip()
                     if not raw:
@@ -139,6 +144,14 @@ def main(stop: Event | None = None) -> None:
                         continue
                     try:
                         event = json.loads(raw)
+                        if not isinstance(event, dict):
+                            raise ValueError("Expected a counter object")
+                        if set(event) == {"heartbeat"} and type(event["heartbeat"]) is bool:
+                            if event["heartbeat"]:
+                                post_heartbeat(stream_id)
+                            else:
+                                stream_id = str(uuid.uuid4())
+                            continue
                         event["eventId"] = str(uuid.uuid4())
                         for attempt in range(5):
                             try:
@@ -150,6 +163,7 @@ def main(stop: Event | None = None) -> None:
                                     raise
                                 time.sleep(0.5 * (attempt + 1))
                     except (ValueError, json.JSONDecodeError, RuntimeError, *NETWORK_ERRORS) as error:
+                        stream_id = str(uuid.uuid4())
                         print(f"Skipped event: {error}", flush=True)
         except serial.SerialException:
             if any(item.device.lower() == port.lower() for item in list_ports.comports()):

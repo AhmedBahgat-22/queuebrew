@@ -2,6 +2,7 @@
 
 import { apiFetch, POLL_INTERVAL_MS } from "@queuebrew/shared/api";
 import { useEffect, useState } from "react";
+import { ArrivalCoverage } from "./ArrivalCoverage";
 import styles from "./page.module.css";
 import kpiStyles from "./dailyKpis.module.css";
 
@@ -13,6 +14,7 @@ type KpiDay = {
   meanWaitMinutes: number | null;
   highestWaitMinutes: number | null;
   shareOverAlert: number | null;
+  modeledWithinServiceTarget: number | null;
   matchedPayments: number;
   registerMaeMinutes: number | null;
   registerBiasMinutes: number | null;
@@ -24,6 +26,8 @@ type KpiDay = {
 type DailyKpiReport = {
   mode: "live" | "simulation";
   waitAlertMinutes: number;
+  serviceTargetMinutes: number;
+  serviceTargetShare: number;
   days: KpiDay[];
 };
 
@@ -41,11 +45,12 @@ function minutes(value: number | null) {
   return value === null ? "Unavailable" : `${number.format(value)} min`;
 }
 
-function DayMetrics({ day }: { day: KpiDay }) {
+function DayMetrics({ day, target }: { day: KpiDay; target: number }) {
   const metrics = [
     { label: "Mean estimated wait", value: minutes(day.meanWaitMinutes) },
     { label: "Highest estimated wait", value: minutes(day.highestWaitMinutes) },
     { label: "Share over alert", value: day.shareOverAlert === null ? "Unavailable" : percent.format(day.shareOverAlert) },
+    { label: `Modeled waits within ${target} min`, value: day.modeledWithinServiceTarget == null ? "Unavailable" : percent.format(day.modeledWithinServiceTarget) },
     { label: "Register error (MAE)", value: minutes(day.registerMaeMinutes) },
     { label: "Register bias", value: minutes(day.registerBiasMinutes) },
     { label: "Extra staff-minutes", value: number.format(day.extraStaffMinutes) },
@@ -107,12 +112,13 @@ export function DailyKpis({ demo }: { demo: boolean }) {
         {!demo && !unavailable && !visible && <p role="status">Loading daily metrics.</p>}
         {visible && (
           <>
-            <p>Wait alert: {number.format(visible.waitAlertMinutes)} min. Register errors use the with-pace check.</p>
+            <p>Wait alert: {number.format(visible.waitAlertMinutes)} min. Register errors use the with-pace check. Service-level target: {percent.format(visible.serviceTargetShare)} within {visible.serviceTargetMinutes} minutes.</p>
             {visible.days.length > 0 ? (
-              <div className={kpiStyles.days}>{visible.days.map((day) => <DayMetrics key={day.date} day={day} />)}</div>
+              <div className={kpiStyles.days}>{visible.days.map((day) => <DayMetrics key={day.date} day={day} target={visible.serviceTargetMinutes} />)}</div>
             ) : <p>No recorded arrivals in this period.</p>}
           </>
         )}
+        {!demo && <ArrivalCoverage key={visible?.mode} />}
       </div>
     </section>
   );

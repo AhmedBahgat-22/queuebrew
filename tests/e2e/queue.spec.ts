@@ -10,6 +10,7 @@ const coveredRoutes = [
   "GET /api/health",
   "GET /api/config",
   "GET /api/admin/kpis",
+  "GET /api/admin/kpis/arrival-coverage",
   "POST /api/admin/config",
   "GET /api/admin/model",
   "GET /api/admin/model/stopwatch",
@@ -35,6 +36,7 @@ const coveredRoutes = [
   "POST /api/auth/device/poll",
   "GET /api/dashboard",
   "POST /api/observations",
+  "POST /api/observations/heartbeat",
   "POST /api/simulation/observations",
   "GET /api/simulation",
   "POST /api/simulation",
@@ -1776,6 +1778,35 @@ test("admins record observed station utilization beside the IE reference", async
         .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
       expect(results.violations).toEqual([]);
       await panel.screenshot({ path: testInfo.outputPath(`station-work-${width}.png`) });
+    }
+  } finally {
+    await context.close();
+  }
+});
+
+test("admins distinguish arrival coverage from a zero count", async ({ browser, request }, testInfo) => {
+  const url = apiURL + "/api/observations/heartbeat";
+  const payload = { streamId: crypto.randomUUID() };
+  expect((await request.post(url, { data: payload })).status()).toBe(401);
+  expect((await request.post(url, { data: payload, headers: SENSOR })).status()).toBe(200);
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  try {
+    expect((await context.request.post(surfaces.admin + "/api/auth/dev-login", { data: { email: "coverage-admin@queuebrew.test", role: "admin" } })).status()).toBe(200);
+    const page = await context.newPage();
+    await page.goto(surfaces.admin);
+    await page.getByRole("button", { name: "KPIs", exact: true }).click();
+    const panel = page.getByRole("region", { name: "Arrival forecast and counter coverage" });
+    await expect(panel.getByRole("table")).toBeVisible();
+    await panel.getByLabel("Coverage service date").fill("2026-11-30");
+    await expect(panel).toContainText("0 matched intervals");
+    await expect(panel).toContainText("90% of people wait no more than 5 minutes");
+    await expect(panel).toContainText("No work observations");
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      const results = await new AxeBuilder({ page }).include('[aria-labelledby="coverage-title"]')
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+      expect(results.violations).toEqual([]);
+      await panel.screenshot({ path: testInfo.outputPath(`coverage-${width}.png`) });
     }
   } finally {
     await context.close();

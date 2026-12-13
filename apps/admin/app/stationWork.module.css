@@ -9,3 +9,5 @@
 .table th, .table td { padding: 8px; border-bottom: 1px solid #d8dee7; }
 .table caption { text-align: left; font-weight: 650; }
 .content dd { margin-left: 0; margin-bottom: 8px; }
+.dateLabel { display: grid; gap: 4px; max-width: 260px; margin: 8px 0; }
+.dateLabel input { min-height: 44px; min-width: 44px; border: 1px solid #687589; background: #fff; color: #252c38; border-radius: 8px; padding: 6px 8px; }

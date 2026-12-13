@@ -9,6 +9,7 @@ import {
   Activity,
   Bell,
   CalendarDays,
+  ChartNoAxesColumn,
   Check,
   ChevronDown,
   ClipboardList,
@@ -18,6 +19,7 @@ import {
   Settings,
 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { DailyKpis } from "./DailyKpis";
 import { demoDashboard, demoModelCheck } from "./demo";
 import styles from "./page.module.css";
 import { SettingsView } from "./settings";
@@ -27,7 +29,7 @@ import { StaffNowEditor } from "./StaffNowEditor";
 import { StopwatchValidation } from "./StopwatchValidation";
 import type { Dashboard, Estimate, HeatCell, ModelCheck } from "./types";
 
-type View = "dashboard" | "patterns" | "model" | "shifts" | "settings";
+type View = "dashboard" | "patterns" | "model" | "shifts" | "kpis" | "settings";
 const STAFFING_LABEL: Record<Estimate["staffSource"], string> = {
   actual: "recorded actual staffing where available",
   manual: "the plan saved by hand",
@@ -79,6 +81,7 @@ const VIEWS: Record<View, { title: string; subtitle: string }> = {
   patterns: { title: "Entry patterns", subtitle: "Find the service hours that bring the most people through the door." },
   model: { title: "Model health", subtitle: "How the wait estimate is made and how it compares with the register." },
   shifts: { title: "Shift plan", subtitle: "Tell the estimate who is serving at each station today." },
+  kpis: { title: "Daily KPIs", subtitle: "Wait estimates, register accuracy and staffing by cafeteria day." },
   settings: { title: "Settings", subtitle: "Configure the cafeteria, data sources, and access." },
 };
 
@@ -518,6 +521,8 @@ function AdminDashboard() {
 
         {view === "shifts" && config && <ShiftPlanEditor key={config.mode} config={config} onConfigChange={setConfig} />}
 
+        {view === "kpis" && <DailyKpis key={liveData?.dataSource ?? config?.mode} demo={demoEnabled} />}
+
         {view === "settings" && config && (
           <SettingsView config={config} onConfigChange={setConfig} demoEnabled={demoEnabled} onDemoChange={changeDemo} />
         )}
@@ -534,11 +539,12 @@ function AdminDashboard() {
           { id: "patterns", label: "Patterns", icon: CalendarDays },
           { id: "model", label: "Model", icon: Activity },
           { id: "shifts", label: "Shifts", icon: ClipboardList },
+          { id: "kpis", label: "KPIs", icon: ChartNoAxesColumn },
           { id: "settings", label: "Settings", icon: Settings },
         ] as const).map((item) => {
           const Icon = item.icon;
           return (
-            <button key={item.id} type="button" data-active={view === item.id}
+            <button key={item.id} type="button" data-view={item.id} data-active={view === item.id}
               onClick={() => { setView(item.id); window.scrollTo({ top: 0, behavior: "smooth" }); }}
               aria-label={item.label} aria-current={view === item.id ? "page" : undefined}>
               <Icon size={20} aria-hidden="true" /><span>{item.label}</span>

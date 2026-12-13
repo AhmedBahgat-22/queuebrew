@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "services" / "backend"))
 
-from evaluation_data import ARTIFACT, read_evaluation  # noqa: E402
+from evaluation_data import ARTIFACT, read_evaluation
 
 
 def main() -> int:

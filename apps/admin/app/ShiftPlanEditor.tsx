@@ -5,6 +5,7 @@ import { type AppConfig, STATION_IDS, type StationId } from "@queuebrew/shared/c
 import { Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ShiftPlanComparison } from "./ShiftPlanComparison";
+import { StationWork } from './StationWork';
 import styles from "./settings.module.css";
 import type { ShiftPlan, ShiftRow } from "./types";
 
@@ -302,7 +303,7 @@ export function ShiftPlanEditor({ config, onConfigChange }: { config: AppConfig;
                   </button>
                 </>
               )}
-            </>
+                </>
           )}
           {status?.area === "actual" && <p className={styles.status} data-tone={status.tone}
             role={status.tone === "error" ? "alert" : "status"}>{status.text}</p>}
@@ -310,6 +311,8 @@ export function ShiftPlanEditor({ config, onConfigChange }: { config: AppConfig;
       </section>
       {selectedPlan && <ShiftPlanComparison key={`${selectedPlan.mode}:${selectedPlan.date}`}
         date={selectedPlan.date} initialRows={selectedPlan.rows} draftRows={rows} profile={profile} maxStaff={selectedPlan.maxStaff} />}
+      {selectedPlan && <StationWork key={JSON.stringify([date, selectedPlan.mode, selectedPlan.rows, selectedPlan.actual])}
+        date={date} mode={selectedPlan.mode} profile={profile} />}
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { apiFetch, postJson } from "@queuebrew/shared/api";
 import { type AppConfig, STATION_IDS, type StationId } from "@queuebrew/shared/cafeteria";
 import { Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ShiftPlanComparison } from "./ShiftPlanComparison";
 import styles from "./settings.module.css";
 import type { ShiftPlan, ShiftRow } from "./types";
 
@@ -256,7 +257,6 @@ export function ShiftPlanEditor({ config, onConfigChange }: { config: AppConfig;
           </div>
         </div>
       </section>
-
       <section className={styles.surface} aria-labelledby="actual-staffing-heading">
         <div className={styles.surfaceHeading}>
           <h2 id="actual-staffing-heading">Actual staffing</h2>
@@ -308,6 +308,8 @@ export function ShiftPlanEditor({ config, onConfigChange }: { config: AppConfig;
             role={status.tone === "error" ? "alert" : "status"}>{status.text}</p>}
         </div>
       </section>
+      {selectedPlan && <ShiftPlanComparison key={`${selectedPlan.mode}:${selectedPlan.date}`}
+        date={selectedPlan.date} initialRows={selectedPlan.rows} draftRows={rows} profile={profile} maxStaff={selectedPlan.maxStaff} />}
     </div>
   );
 }

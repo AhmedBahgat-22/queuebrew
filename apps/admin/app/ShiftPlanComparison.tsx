@@ -22,6 +22,7 @@ type Comparison = {
   date: string;
   mode: DataMode;
   waitAlertMinutes: number;
+  replayThrough?: string | null;
   plans: { label: string; halfHours: HalfHour[] }[];
 };
 
@@ -29,11 +30,12 @@ function minutes(value: number | null) {
   return value === null ? "Unavailable" : `${value} min`;
 }
 
-function ComparisonResults({ result }: { result: Comparison }) {
+function ComparisonResults({ result, timezone }: { result: Comparison; timezone: string }) {
   const halfHours = result.plans[0]?.halfHours ?? [];
   return (
     <div className={css.results} aria-label="Comparison results" role="region">
       <h3>Model estimates for {result.date}</h3>
+      {result.replayThrough && <p>Recorded arrivals available as of <time dateTime={result.replayThrough}>{new Date(result.replayThrough).toLocaleString("en-GB", { timeZone: timezone })}</time>.</p>}
       <p className={css.note}>
         {result.mode === "simulation" ? "Simulation entries" : "Recorded live entries"}.
         The alert threshold is {result.waitAlertMinutes} min. These estimates use the same arrivals for every plan.
@@ -73,6 +75,7 @@ export function ShiftPlanComparison({ date, initialRows, draftRows, profile, max
   profile: CafeteriaProfile;
   maxStaff: number;
 }) {
+  const [asOf, setAsOf] = useState("");
   const [candidates, setCandidates] = useState<Candidate[]>([{ id: 1, rows: initialRows }]);
   const [result, setResult] = useState<Comparison | null>(null);
   const [error, setError] = useState("");
@@ -102,6 +105,7 @@ export function ShiftPlanComparison({ date, initialRows, draftRows, profile, max
     try {
       const response = await postJson("/api/admin/shift-plan/compare", {
         date,
+        asOf: asOf || undefined,
         plans: candidates.map((candidate) => ({ label: `Plan ${candidate.id}`, rows: candidate.rows })),
       });
       if (!response.ok) throw new Error((await response.text()).trim() || "The plans could not be compared.");
@@ -122,6 +126,11 @@ export function ShiftPlanComparison({ date, initialRows, draftRows, profile, max
       <div className={styles.inset}>
         <p className={css.note}>Compare up to three draft plans using this day’s recorded arrivals. Your saved staffing stays separate.</p>
         <form onSubmit={(event) => void compare(event)} aria-busy={busy}>
+          <div className={css.actions}>
+            <label className={styles.field}>As of (local time)<input type="time" className={css.control} value={asOf} disabled={busy}
+              onChange={(event) => { setAsOf(event.target.value); setResult(null); setError(""); }} /></label>
+            <a className={`${styles.secondaryButton} ${css.control} ${css.exportLink}`} href={`/api/admin/entry-history/${date}.csv${asOf ? `?asOf=${encodeURIComponent(asOf)}` : ""}`}>Download anonymous arrivals CSV</a>
+          </div>
           {candidates.map(({ id, rows }) => {
             const label = `Plan ${id}`;
             return (
@@ -186,7 +195,7 @@ export function ShiftPlanComparison({ date, initialRows, draftRows, profile, max
         </form>
         {error && <p className={css.error} role="alert">{error}</p>}
         <p className={css.note} aria-live="polite">{result ? "Comparison complete." : ""}</p>
-        {result && <ComparisonResults result={result} />}
+        {result && <ComparisonResults result={result} timezone={profile.timezone} />}
       </div>
     </section>
   );

@@ -3,6 +3,7 @@
 from bisect import bisect_left
 from datetime import date, datetime, time, timedelta
 
+import clock
 import datamode
 import model
 import staffing
@@ -11,6 +12,7 @@ from auth import require_admin
 from cafeteria import get_profile
 from database import connection
 from fastapi import APIRouter, Depends
+from historical_replay import REPLAY_CLOCK, expand_arrivals, read_historical
 from metrics import extra_staff_minutes, wait_metrics
 from observations import limit_heavy_read
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -30,6 +32,7 @@ class ComparisonInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     date: date
+    asOf: str | None = Field(default=None, pattern=REPLAY_CLOCK)
     plans: list[CandidatePlan] = Field(min_length=1, max_length=3)
 
     @field_validator("date")
@@ -80,9 +83,14 @@ def compare_shift_plans(payload: ComparisonInput, _: dict = Depends(require_admi
     profile = get_profile()
     start = datetime.combine(payload.date, time.min, profile.zone)
     end = start + timedelta(days=1) - timedelta(microseconds=1)
-    with connection() as db:
-        db.execute("PRAGMA query_only = ON")
-        timestamps = model.entry_times(db, datamode.SOURCES[mode], start, end)
+    through = None
+    if payload.asOf is not None:
+        rows, through = read_historical(payload.date, payload.asOf, mode, profile.zone)
+        timestamps = expand_arrivals(rows)
+    else:
+        with connection() as db:
+            db.execute("PRAGMA query_only = ON")
+            timestamps = model.entry_times(db, datamode.SOURCES[mode], start, end)
     entries = sorted(model.local_minutes(moment, profile.zone) for moment in timestamps)
     # Early arrivals still contribute to the simulated queue. Later arrivals cannot affect a reported interval.
     entries = entries[: bisect_left(entries, wait_model.CLOSE_MINUTE)]
@@ -96,6 +104,7 @@ def compare_shift_plans(payload: ComparisonInput, _: dict = Depends(require_admi
     return {
         "date": payload.date,
         "mode": mode,
+        "replayThrough": clock.iso(through) if through else None,
         "waitAlertMinutes": threshold,
         "plans": [preview_plan(plan, entries, buckets, usual, seconds, threshold) for plan in payload.plans],
     }

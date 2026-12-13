@@ -25,3 +25,4 @@
   .row input, .row select { max-width: 100%; }
   .row button { justify-self: start; }
 }
+.exportLink { display: inline-flex; align-items: center; min-height: 44px; }

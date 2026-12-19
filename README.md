@@ -186,7 +186,7 @@ bun run start:prod
 bun run stop:prod
 ```
 
-The production project builds the two apps and stores data in `data-production/`. All ports bind to `127.0.0.1`; an HTTPS reverse proxy must publish the two app origins (for example `staff.` and `admin.` hosts) and forward each to its port. The API needs no public origin because every app proxies `/api/*` to it; the bridge reaches it locally or through your own secure tunnel. These commands do not provision DNS, TLS, or a server. Back up SQLite with its backup API or `VACUUM INTO` while running.
+The production project builds the two apps and stores data in `data-production/`. All ports bind to `127.0.0.1`; an HTTPS reverse proxy must publish the two app origins (for example `staff.` and `admin.` hosts) and forward each to its port. The API needs no public origin because every app proxies `/api/*` to it; the bridge reaches it locally or through your own secure tunnel. These commands do not provision DNS, TLS, or a server. Back up SQLite with its backup API or `VACUUM INTO` while running. See [integration compatibility](docs/integration-compatibility.md) for deploying with an older database and checking firmware wiring.
 
 ## Live data flow
 

@@ -1151,10 +1151,27 @@ test.describe.serial("live cafeteria journey", () => {
       const report = await (await context.request.get(api(`${path}?date=${day}`))).json();
       expect(report.halfHours).toMatchObject([{ start: "14:30", pairCount: 1, elapsedMinutes: 5, predictedQueueMinutes: null }]);
       await hideDevOverlay(page);
+      const arenaCanvases = page.getByRole("region", { name: "Arena and scenario comparison" }).locator("canvas");
+      await expect(arenaCanvases).toHaveCount(2);
+      await expect.poll(() => arenaCanvases.first().evaluate((canvas) => canvas.style.width)).not.toBe("");
+      const previousWidths = await arenaCanvases.evaluateAll((canvases) => canvases.map((canvas) => canvas.style.width));
       for (const width of [320, 390, 1440]) {
         await page.setViewportSize({ width, height: 900 });
         expect((await save.boundingBox())!.height).toBeGreaterThanOrEqual(44);
         expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+        if (width === 320) {
+          const overflow = await arenaCanvases.evaluateAll((canvases, oldWidths) => {
+            // Recreate the interval before Chart.js receives the container resize notification.
+            const currentWidths = canvases.map((canvas) => canvas.style.width);
+            try {
+              canvases.forEach((canvas, index) => { canvas.style.width = oldWidths[index]; });
+              return document.documentElement.scrollWidth - window.innerWidth;
+            } finally {
+              canvases.forEach((canvas, index) => { canvas.style.width = currentWidths[index]; });
+            }
+          }, previousWidths);
+          expect(overflow, "stale chart widths must fit within the page").toBeLessThanOrEqual(1);
+        }
         const results = await new AxeBuilder({ page }).include('[aria-labelledby="stopwatch-heading"]')
           .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
         expect(results.violations).toEqual([]);
@@ -1535,11 +1552,14 @@ test.describe.serial("live cafeteria journey", () => {
         const staff = await mobile.newPage();
         await signIn(mobile, participant, "staff");
         const navigateStaff = async (reload = false) => {
-          const [availability] = await Promise.all([
-            staff.waitForResponse((response) => response.url().endsWith(SURVEY_AVAILABILITY) && response.ok()),
-            reload ? staff.reload() : staff.goto(surfaces.staff),
-          ]);
+          if (reload) await staff.reload();
+          else await staff.goto(surfaces.staff);
+          const url = new URL(SURVEY_AVAILABILITY, surfaces.staff).href;
+          // Wait for the new document's poll, then read the API body independently of page navigation.
+          await staff.waitForFunction((url) => performance.getEntriesByName(url, "resource").length > 0, url);
           await hideDevOverlay(staff);
+          const availability = await staff.request.get(url);
+          expect(availability.ok()).toBe(true);
           return availability.json();
         };
         const invitation = staff.getByRole("region", { name: "Short survey, 2 minutes" });
@@ -1833,8 +1853,17 @@ test("admins replay and export only arrivals available at the selected local cut
     expect((await api.post(root + "/api/auth/dev-login", { data: { email: admin, role: "admin" } })).status()).toBe(200);
     const response = await api.post(root + "/api/simulation", { data: { enabled: true, action: "next-day", paused: true } });
     expect(response.status()).toBe(200);
-    const time = await response.json();
+    const firstRun = await response.json();
+    expect((await request.post(apiURL + "/api/simulation/observations", { headers: SENSOR, data: {
+      eventId: crypto.randomUUID(), simulationEpoch: firstRun.epoch,
+      entries: [{ recordedAt: firstRun.clock, arrivals: 3 }],
+    } })).status()).toBe(201);
+    const restarted = await api.post(root + "/api/simulation", { data: { action: "restart-day", paused: true } });
+    expect(restarted.status()).toBe(200);
+    const time = await restarted.json();
     const date = String(time.localClock).slice(0, 10);
+    expect(date).toBe(String(firstRun.localClock).slice(0, 10));
+    expect(time.epoch).toBeGreaterThan(firstRun.epoch);
     const opening = String(time.localClock).slice(11, 16);
     const afterOpening = new Date(Date.parse(time.clock) + 45_000).toISOString();
     expect((await request.post(apiURL + "/api/simulation/observations", { headers: SENSOR, data: {
@@ -1859,6 +1888,14 @@ test("admins replay and export only arrivals available at the selected local cut
     expect(lines).toHaveLength(2);
     expect(lines[0]).toBe("entry_time,arrival_count,available_at");
     expect(lines[1].split(",")[1]).toBe("5");
+
+    await panel.getByLabel("As of (local time)").fill("");
+    await panel.getByRole("button", { name: "Compare plans" }).press("Enter");
+    await expect(result).toContainText("Recorded entries: 5");
+    const fullDay = await api.get(root + `/api/admin/entry-history/${date}.csv`);
+    expect(fullDay.status()).toBe(200);
+    expect(await fullDay.text()).toBe(await exportResponse.text());
+    expect(await result.locator("time").getAttribute("datetime")).toBe(fullDay.headers()["x-queuebrew-replay-through"]);
     for (const width of [390, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       const result = await new AxeBuilder({ page }).include('[aria-labelledby="compare-plans-heading"]')

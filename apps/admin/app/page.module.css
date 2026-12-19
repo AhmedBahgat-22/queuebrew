@@ -232,15 +232,22 @@
 .heatScroll { overflow-x: auto; }
 .heatmap { display: grid; gap: 7px; }
 .heatCorner, .heatHour, .heatDay { color: #8a939e; font-size: 11px; }
+.heatmap[data-occupancy="true"] :is(.heatCorner, .heatHour, .heatDay) { color: #5f6b7a; }
 .heatHour { text-align: center; }
 .heatRow { display: contents; }
 .heatDay { display: flex; align-items: center; }
-.heatCell { height: 30px; border-radius: 5px; background: #f0f2f5; }
+.heatCell { height: 30px; border-radius: 5px; background: #f0f2f5; display: grid; place-items: center; color: #0b1424; font-size: 12px; }
 .heatCell[data-level="1"] { background: #eaf5fa; }
 .heatCell[data-level="2"] { background: #bee6f3; }
 .heatCell[data-level="3"] { background: #73c9e9; }
 .heatCell[data-level="4"] { background: #168fc1; }
 .heatCell:hover { outline: 2px solid #3478f6; outline-offset: 1px; }
+.occupancyConfirmation { display: grid; justify-items: start; gap: 8px; margin-top: 14px; font-size: 13px; }
+.occupancyConfirmation label { display: flex; min-height: 44px; align-items: center; gap: 8px; }
+.occupancyConfirmation button { min-height: 44px; padding: 0 12px; border: 1px solid #75829a; border-radius: 10px; background: #fff; color: #253047; font: inherit; font-weight: 600; }
+.occupancyConfirmation button:disabled { opacity: 0.6; }
+.occupancyConfirmation :is(button, input):focus-visible,
+.heatScroll:focus-visible { outline: 2px solid #24488f; outline-offset: 2px; }
 .infoInset { min-height: 300px; padding: 34px; }
 .nowPanel { margin-bottom: 24px; }
 .nowInset { display: grid; gap: 14px; padding: 20px 24px; }

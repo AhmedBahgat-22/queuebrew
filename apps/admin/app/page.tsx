@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { DailyKpis } from "./DailyKpis";
+import { OccupancyHistory } from "./OccupancyHistory";
 import { demoDashboard, demoModelCheck } from "./demo";
 import styles from "./page.module.css";
 import { SettingsView } from "./settings";
@@ -250,25 +251,39 @@ function Breakdown({ data, days, profile }: { data: Dashboard; days: RangeDays; 
   );
 }
 
-function Heatmap({ cells, profile }: { cells: HeatCell[]; profile: CafeteriaProfile }) {
+function Heatmap({ cells, profile, occupancy = false }: {
+  cells: { day: string; hour: number; value: number | null }[];
+  profile: CafeteriaProfile;
+  occupancy?: boolean;
+}) {
   const hours = profileHours(profile);
   const days = [...new Set(cells.map((cell) => cell.day))].sort().slice(-7);
   const shown = cells.filter((cell) => days.includes(cell.day));
-  const busiest = Math.max(1, ...shown.map((cell) => cell.entries));
-  const lookup = new Map(shown.map((cell) => [`${cell.day}-${cell.hour}`, cell.entries]));
+  const busiest = Math.max(1, ...shown.map((cell) => cell.value ?? 0));
+  const lookup = new Map(shown.map((cell) => [`${cell.day}-${cell.hour}`, cell.value]));
+  const title = occupancy ? "Peak people inside by service hour" : "Entries by hour";
   return (
-    <div className={styles.heatScroll}>
-      <div className={styles.heatmap} style={{ gridTemplateColumns: `95px repeat(${hours.length}, minmax(52px, 1fr))` }}>
-        <div className={styles.heatCorner}>Day / hour</div>
-        {hours.map((hour) => <div className={styles.heatHour} key={hour}>{hourLabel(hour)}</div>)}
+    <div className={styles.heatScroll} tabIndex={0} role="region" aria-label={title}>
+      <div className={styles.heatmap} data-occupancy={occupancy} role="table" aria-label={title}
+        style={{ gridTemplateColumns: `95px repeat(${hours.length}, minmax(52px, 1fr))` }}>
+        <div className={styles.heatRow} role="row">
+          <div className={styles.heatCorner} role="columnheader">Day / hour</div>
+          {hours.map((hour) => <div className={styles.heatHour} role="columnheader" key={hour}>{hourLabel(hour)}</div>)}
+        </div>
         {days.map((day) => (
-          <div className={styles.heatRow} key={day}>
-            <div className={styles.heatDay}>{new Date(`${day}T12:00:00`).toLocaleDateString("en", { weekday: "short", day: "numeric" })}</div>
+          <div className={styles.heatRow} role="row" key={day}>
+            <div className={styles.heatDay} role="rowheader">{new Date(`${day}T12:00:00`).toLocaleDateString("en", { weekday: "short", day: "numeric" })}</div>
             {hours.map((hour) => {
-              const value = lookup.get(`${day}-${hour}`);
-              const level = value === undefined ? 0 : Math.min(4, Math.max(1, Math.ceil(value / busiest * 4)));
-              const label = value === undefined ? `${day} ${hourLabel(hour)} no entries` : `${day} ${hourLabel(hour)} ${value} entries`;
-              return <div className={styles.heatCell} data-level={level} key={hour} title={label} aria-label={label} />;
+              const value = lookup.get(`${day}-${hour}`) ?? null;
+              const level = value === null ? 0 : Math.min(4, Math.max(1, Math.ceil(value / busiest * 4)));
+              const text = value === null ? (occupancy ? "unavailable" : "no entries")
+                : occupancy ? `${value} people inside at peak` : `${value} entries`;
+              const label = `${day} ${hourLabel(hour)} ${text}`;
+              return (
+                <div className={styles.heatCell} data-level={level} key={hour} title={label} role="cell" aria-label={label}>
+                  {occupancy ? (value ?? "?") : null}
+                </div>
+              );
             })}
           </div>
         ))}
@@ -512,14 +527,19 @@ function AdminDashboard() {
           </>
         )}
 
-        {view === "patterns" && profile && (
-          <section className={styles.analyticsSurface + " " + styles.patternsPanel}>
-            <div className={styles.surfaceHeading}><h2>Entries by hour</h2><span>Past 7 days</span></div>
-            <div className={styles.analyticsInset + " " + styles.heatInset}>
-              <p>Door entries per hour highlight recurring rush periods. The darkest cells are the busiest hours of the week shown.</p>
-              <Heatmap cells={data.heatmap} profile={profile} />
-            </div>
-          </section>
+        {view === "patterns" && profile && config && (
+          <>
+            <section className={styles.analyticsSurface + " " + styles.patternsPanel}>
+              <div className={styles.surfaceHeading}><h2>Entries by hour</h2><span>Past 7 days</span></div>
+              <div className={styles.analyticsInset + " " + styles.heatInset}>
+                <p>Door entries per hour highlight recurring rush periods. The darkest cells are the busiest hours of the week shown.</p>
+                <Heatmap cells={data.heatmap.map(({ day, hour, entries }) => ({ day, hour, value: entries }))} profile={profile} />
+              </div>
+            </section>
+            <OccupancyHistory key={config.mode} mode={config.mode} demo={demoEnabled}
+              renderGrid={(cells) => <Heatmap occupancy profile={profile}
+                cells={cells.map(({ day, hour, peakPeople }) => ({ day, hour, value: peakPeople }))} />} />
+          </>
         )}
 
         {view === "model" && profile && <>

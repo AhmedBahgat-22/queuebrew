@@ -6,6 +6,7 @@ import { apiFetch, POLL_INTERVAL_MS, postJson } from "./api";
 import { AppHeader } from "./AppHeader";
 import { AccountMenu } from "./auth";
 import { formatWait, useAppConfig } from "./cafeteria";
+import { PushAlerts } from "./PushAlerts";
 import { StaffSurvey } from "./StaffSurvey";
 import styles from "./staff.module.css";
 import { type Action, ActionList, StaffingLine, type TodayPlan } from "./today";
@@ -174,6 +175,7 @@ export function StaffConsole({ backHref, headerActions }: { backHref?: string; h
                   <div><dt>Served today</dt><dd>{today.peopleServed}</dd></div>
                   <div><dt>Last payment</dt><dd>{lastPayment}</dd></div>
                 </dl>
+                <PushAlerts />
               </section>
             </div>
           </>

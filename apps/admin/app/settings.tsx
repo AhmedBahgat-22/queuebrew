@@ -2,6 +2,7 @@
 
 import { postJson } from "@queuebrew/shared/api";
 import type { AppConfig } from "@queuebrew/shared/cafeteria";
+import { PushAlerts } from "@queuebrew/shared/PushAlerts";
 import { useState } from "react";
 import { ProfileEditor } from "./ProfileEditor";
 import { SimulationPanel } from "./SimulationPanel";
@@ -57,6 +58,10 @@ export function SettingsView({ config, onConfigChange, demoEnabled, onDemoChange
           </div>
           {message && <p className={styles.status} data-tone="error" role="status">{message}</p>}
         </div>
+      </section>
+      <section className={styles.surface} aria-labelledby="browser-alerts-heading">
+        <div className={styles.surfaceHeading}><h2 id="browser-alerts-heading">Browser alerts</h2><span>Live service</span></div>
+        <div className={styles.inset}><PushAlerts /></div>
       </section>
       {simulation && <SimulationPanel />}
       <SurveyRoundsPanel key={config.mode} mode={config.mode} switching={switching} />

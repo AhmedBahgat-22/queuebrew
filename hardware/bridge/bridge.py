@@ -29,7 +29,7 @@ VENDOR_IDS = {0x2341, 0x2A03, 0x1A86, 0x0403} | {
 
 
 def send_event(event: dict) -> None:
-    if set(event) - {"capturedAt"} != {"arrivals", "departures", "eventId"}:
+    if set(event) - {"capturedAt", "streamId"} != {"arrivals", "departures", "eventId"}:
         raise ValueError("Unexpected sensor event fields")
     arrivals, departures = event["arrivals"], event["departures"]
     if (
@@ -69,6 +69,10 @@ def post_heartbeat(stream_id: str) -> None:
 
 def post_entries(body: dict) -> None:
     post_json("/api/simulation/observations", body)
+
+
+def post_occupancy(body: dict) -> None:
+    post_json("/api/simulation/occupancy", body)
 
 
 def post_payments(body: dict) -> None:
@@ -154,6 +158,7 @@ def main(stop: Event | None = None) -> None:
                             continue
                         event["eventId"] = str(uuid.uuid4())
                         event["capturedAt"] = datetime.now(UTC).isoformat()
+                        event["streamId"] = stream_id
                         for attempt in range(5):
                             try:
                                 send_event(event)
@@ -260,6 +265,9 @@ def run_simulation(stop: Event | None = None, poll_seconds: float = 0.5) -> None
                 "payments": [{"paidAt": moment.isoformat(), "partySize": 1} for moment in payments],
             }
             deliver(batch, f"{len(payments)} payment(s)", post_payments)
+        hours = circuit.take_occupancy_hours()
+        if hours:
+            deliver({"simulationEpoch": epoch, "hours": hours}, "simulated occupancy", post_occupancy)
         stop.wait(poll_seconds)
 
 

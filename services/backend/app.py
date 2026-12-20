@@ -2,6 +2,7 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 
+import analytical
 import arrival_kpis
 import clock
 import counter_coverage
@@ -98,6 +99,7 @@ app.include_router(simulation.router)
 app.include_router(observations_router)
 app.include_router(payments_router)
 app.include_router(shifts_router)
+app.include_router(analytical.router)
 app.include_router(surveys_router)
 app.include_router(stopwatch.router)
 app.include_router(kpis.router)

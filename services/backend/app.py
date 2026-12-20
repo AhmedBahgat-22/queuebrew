@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 
 import clock
 import datamode
+import kpis
 import model
 import simulation
 import staffing
@@ -94,6 +95,7 @@ app.include_router(payments_router)
 app.include_router(shifts_router)
 app.include_router(surveys_router)
 app.include_router(stopwatch.router)
+app.include_router(kpis.router)
 
 
 @app.exception_handler(HTTPException)

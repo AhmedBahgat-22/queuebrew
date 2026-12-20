@@ -21,7 +21,7 @@ Start-Process http://localhost:3001
 Start-Process http://localhost:3000
 ```
 
-Sign into [Admin](http://localhost:3001) with a seeded admin. For a separate account on [Staff](http://localhost:3000), sign in once, assign Staff in Admin Settings, then reload Staff. To rehearse without OAuth or Docker, install the backend and bridge Python requirements and run `bunx playwright install chromium` and `bun run test --headed` from `tests/e2e`. The suite starts isolated services on ports 13000, 13001 and 18080 with test sign-in and a temporary database.
+Sign into [Admin](http://localhost:3001) with a seeded admin. To demonstrate a separate [Staff](http://localhost:3000) account, open Staff in a separate browser profile because both localhost ports share the session cookie in the same profile. Sign in once in the Staff profile, assign Staff in Admin Settings from the admin profile, then reload Staff. To rehearse without OAuth or Docker, install the backend and bridge Python requirements and run `bunx playwright install chromium` and `bun run test --headed` from `tests/e2e`. The suite starts isolated services on ports 13000, 13001 and 18080 with test sign-in and a temporary database.
 
 ## Demonstration route
 

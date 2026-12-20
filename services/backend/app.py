@@ -6,6 +6,7 @@ import clock
 import datamode
 import kpis
 import model
+import shift_comparison
 import simulation
 import staffing
 import stopwatch
@@ -96,6 +97,7 @@ app.include_router(shifts_router)
 app.include_router(surveys_router)
 app.include_router(stopwatch.router)
 app.include_router(kpis.router)
+app.include_router(shift_comparison.router)
 
 
 @app.exception_handler(HTTPException)

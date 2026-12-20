@@ -9,6 +9,7 @@ import model
 import shift_comparison
 import simulation
 import staffing
+import station_work
 import stopwatch
 import wait_model
 from auth import ensure_bootstrap_admins, limit_admin_write, require_admin
@@ -98,6 +99,7 @@ app.include_router(surveys_router)
 app.include_router(stopwatch.router)
 app.include_router(kpis.router)
 app.include_router(shift_comparison.router)
+app.include_router(station_work.router)
 
 
 @app.exception_handler(HTTPException)

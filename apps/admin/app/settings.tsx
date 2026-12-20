@@ -5,6 +5,7 @@ import type { AppConfig } from "@queuebrew/shared/cafeteria";
 import { useState } from "react";
 import { ProfileEditor } from "./ProfileEditor";
 import { SimulationPanel } from "./SimulationPanel";
+import { SurveyRoundsPanel } from "./SurveyRoundsPanel";
 import { UsersPanel } from "./UsersPanel";
 import styles from "./settings.module.css";
 
@@ -58,6 +59,7 @@ export function SettingsView({ config, onConfigChange, demoEnabled, onDemoChange
         </div>
       </section>
       {simulation && <SimulationPanel />}
+      <SurveyRoundsPanel key={config.mode} mode={config.mode} switching={switching} />
       <ProfileEditor config={config} onSaved={onConfigChange} />
       <UsersPanel />
     </div>

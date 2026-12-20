@@ -1,7 +1,7 @@
 import { readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
-import { type APIRequestContext, type BrowserContext, expect, type Page, request as playwrightRequest, test } from "@playwright/test";
+import { type APIRequestContext, type BrowserContext, expect, type Locator, type Page, request as playwrightRequest, test } from "@playwright/test";
 import { apiURL, surfaces } from "./playwright.config";
 
 const SENSOR = { "x-sensor-token": "e2e-sensor-token" };
@@ -14,6 +14,8 @@ const coveredRoutes = [
   "GET /api/admin/shift-plan",
   "POST /api/admin/shift-plan",
   "POST /api/admin/shift-plan/auto",
+  "GET /api/admin/sus/rounds",
+  "POST /api/admin/sus/rounds",
   "GET /api/admin/users",
   "POST /api/admin/users",
   "GET /api/auth/session",
@@ -33,6 +35,8 @@ const coveredRoutes = [
   "POST /api/payments/undo",
   "GET /api/payments/today",
   "POST /api/simulation/payments",
+  "GET /api/sus/availability",
+  "POST /api/sus/rounds/{roundId}/response",
 ].sort();
 const coveredPages: Record<keyof typeof surfaces, string[]> = {
   staff: ["/"],
@@ -92,6 +96,64 @@ function registerStat(page: Page, label: string) {
     .locator("dd");
 }
 
+const SURVEY_ROUNDS = "/api/admin/sus/rounds";
+const SURVEY_AVAILABILITY = "/api/sus/availability";
+const NEUTRAL_ANSWERS = Array<number>(10).fill(3);
+const surveyResponsePath = (id: number) => `/api/sus/rounds/${id}/response`;
+
+function offsetDate(date: string, days: number) {
+  const utcDate = new Date(`${date}T00:00:00Z`);
+  utcDate.setUTCDate(utcDate.getUTCDate() + days);
+  return utcDate.toISOString().slice(0, 10);
+}
+
+async function surveySimulation(admin: APIRequestContext, check: (fixture: {
+  nextDay: () => Promise<string>; insideService: (inside: boolean) => Promise<void>;
+}) => Promise<void>) {
+  const saved = await (await admin.get("/api/config")).json();
+  const profile = {
+    ...saved.stored,
+    closeTime: "15:00",
+    dailyCustomers: Object.fromEntries(Object.keys(saved.stored.dailyCustomers).map((day) => [day, 100])),
+  };
+  const insideService = async (inside: boolean) => {
+    const response = await admin.post("/api/admin/config", { data: { ...profile, openTime: inside ? "11:30" : "12:30" } });
+    expect(response.status(), "set the simulated cafeteria service window").toBe(200);
+  };
+  const nextDay = async () => {
+    await insideService(true);
+    const response = await admin.post("/api/simulation", { data: { enabled: true, action: "next-day", paused: true } });
+    expect(response.status(), "pause the simulated clock at opening").toBe(200);
+    const { localClock } = await response.json();
+    expect(localClock).toContain("T11:30:00");
+    return localClock.slice(0, 10) as string;
+  };
+  try {
+    await check({ nextDay, insideService });
+  } finally {
+    expect((await admin.post("/api/admin/config", { data: saved.stored })).status()).toBe(200);
+    if (saved.mode === "live") {
+      expect((await admin.post("/api/simulation", { data: { enabled: false } })).status()).toBe(200);
+    }
+  }
+}
+
+async function expectSurveyLayout(page: Page, targets: Locator, label: string) {
+  const names = await targets.evaluateAll((elements) => elements.map((element) => {
+    const { width, height } = element.getBoundingClientRect();
+    return { name: element.getAttribute("aria-label") ?? element.textContent, width, height };
+  }));
+  expect(names.length, `${label} has actionable controls`).toBeGreaterThan(0);
+  for (const { name, width, height } of names) {
+    expect(width, `${label}: ${name} target width`).toBeGreaterThanOrEqual(44);
+    expect(height, `${label}: ${name} target height`).toBeGreaterThanOrEqual(44);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    await page.evaluate(() => window.innerWidth),
+  );
+  await expectAccessible(page, label);
+}
+
 test.describe.serial("live cafeteria journey", () => {
   test("every API route has an initial-state and access contract", async ({ request }) => {
     const schemaResponse = await request.get(`${apiURL}/openapi.json`);
@@ -112,9 +174,16 @@ test.describe.serial("live cafeteria journey", () => {
     expect(session).toMatchObject({ user: null, providers: { google: false, googleDevice: false } });
 
     // Signed-out requests are rejected.
-    for (const path of ["/api/dashboard", "/api/admin/model", "/api/admin/shift-plan", "/api/payments/today", "/api/simulation", "/api/admin/users"]) {
+    for (const path of [
+      "/api/dashboard", "/api/admin/model", "/api/admin/shift-plan", "/api/payments/today", "/api/simulation",
+      "/api/admin/users", SURVEY_ROUNDS, SURVEY_AVAILABILITY,
+    ]) {
       expect((await request.get(`${apiURL}${path}`)).status(), path).toBe(401);
     }
+    expect((await request.post(`${apiURL}${SURVEY_ROUNDS}`, {
+      data: { startDate: "2026-01-05", endDate: "2026-01-05" },
+    })).status()).toBe(401);
+    expect((await request.post(`${apiURL}${surveyResponsePath(1)}`, { data: { answers: NEUTRAL_ANSWERS } })).status()).toBe(401);
     expect((await request.post(`${apiURL}/api/observations`, { data: { arrivals: 1 } })).status()).toBe(401);
     expect((await request.post(`${apiURL}/api/payments`, { data: { partySize: 1 } })).status()).toBe(401);
     expect((await request.post(`${apiURL}/api/payments/undo`)).status()).toBe(401);
@@ -148,6 +217,12 @@ test.describe.serial("live cafeteria journey", () => {
       expect(initial.estimate.plan, "plans come from measurements only").toMatchObject({ measured: false, needed: null, expectedToday: null, slots: [] });
       expect((await student.get("/api/admin/model")).status()).toBe(403);
       expect((await student.get("/api/admin/shift-plan")).status()).toBe(403);
+      expect((await student.get(SURVEY_ROUNDS)).status()).toBe(403);
+      expect((await student.post(SURVEY_ROUNDS, { data: { startDate: "2026-01-05", endDate: "2026-01-05" } })).status()).toBe(403);
+      expect((await student.get(SURVEY_AVAILABILITY)).status()).toBe(403);
+      expect((await student.post(surveyResponsePath(1), { data: { answers: NEUTRAL_ANSWERS } })).status()).toBe(403);
+      expect(await (await admin.get(SURVEY_ROUNDS)).json()).toEqual({ mode: "live", rounds: [] });
+      expect(await (await admin.get(SURVEY_AVAILABILITY)).json()).toMatchObject({ mode: "live", available: false, round: null });
       expect((await student.get("/api/payments/today")).status()).toBe(403);
       expect((await student.post("/api/payments", { data: { partySize: 1 } })).status()).toBe(403);
       expect((await student.post("/api/payments/undo")).status()).toBe(403);
@@ -905,6 +980,285 @@ test.describe.serial("live cafeteria journey", () => {
     for (let index = 0; index < 150; index += 1) {
       const data = index % 2 === 0 ? { arrivals: 1 } : { departures: 1 };
       expect((await request.post(`${apiURL}/api/observations`, { headers: SENSOR, data })).status(), `observation ${index + 1}`).toBe(201);
+    }
+  });
+
+  test("survey API validates rounds, service hours, responses, aggregate privacy, and staff write limits", async () => {
+    const admin = await apiAs(ADMIN, "admin");
+    const first = await apiAs("survey-api-first@queuebrew.test", "staff");
+    const staff = await Promise.all(["second", "third", "fourth", "limited"].map((name) =>
+      apiAs(`survey-api-${name}@queuebrew.test`, "staff"),
+    ));
+    const [second, third, fourth, limited] = staff;
+    try {
+      await surveySimulation(admin, async ({ nextDay, insideService }) => {
+        const date = await nextDay();
+        const tomorrow = offsetDate(date, 1);
+        const yesterday = offsetDate(date, -1);
+        const create = (startDate: string, endDate = startDate) => admin.post(SURVEY_ROUNDS, { data: { startDate, endDate } });
+        const answer = (user: APIRequestContext, id: number, data: object = { answers: NEUTRAL_ANSWERS }) =>
+          user.post(surveyResponsePath(id), { data });
+
+        expect((await first.get(SURVEY_ROUNDS)).status()).toBe(403);
+        expect((await first.post(SURVEY_ROUNDS, { data: { startDate: date, endDate: date } })).status()).toBe(403);
+        for (const [start, end] of [["2026-02-30", date], [tomorrow, date], ["2026-6-2", date]]) {
+          expect((await create(start, end)).status(), `${start} to ${end}`).toBe(400);
+        }
+
+        const overlapping = await Promise.all([create(date), create(date)]);
+        expect(overlapping.map((response) => response.status()).sort()).toEqual([201, 409]);
+        const active = await overlapping.find((response) => response.status() === 201)!.json();
+        expect(active).toEqual({
+          id: expect.any(Number), startDate: date, endDate: date, status: "open", responseCount: 0, aggregateScore: null,
+        });
+        const future = await create(tomorrow);
+        const past = await create(yesterday);
+        expect(future.status()).toBe(201);
+        expect(past.status()).toBe(201);
+        const upcoming = await future.json();
+        const closed = await past.json();
+        expect(upcoming.status).toBe("upcoming");
+        expect(closed.status).toBe("closed");
+
+        expect(await (await first.get(SURVEY_AVAILABILITY)).json()).toMatchObject({
+          mode: "simulation", serviceDate: date, available: false, insideServiceHours: true,
+        });
+        expect((await answer(first, active.id)).status(), "employees cannot submit at opening").toBe(409);
+        // The clock stays at 11:30 while the adjusted profile now opens at 12:30.
+        await insideService(false);
+        expect(await (await first.get(SURVEY_AVAILABILITY)).json()).toMatchObject({
+          mode: "simulation", serviceDate: date, available: true, insideServiceHours: false,
+          round: { id: active.id, hasResponded: false },
+        });
+        expect((await answer(first, upcoming.id)).status()).toBe(409);
+        expect((await answer(first, closed.id)).status()).toBe(409);
+        expect((await answer(first, active.id + 10_000)).status()).toBe(404);
+
+        for (const payload of [
+          {}, { answers: NEUTRAL_ANSWERS.slice(1) }, { answers: [...NEUTRAL_ANSWERS, 3] },
+          ...[false, "3", 1.5, 0, 6].map((value) => ({ answers: [value, ...NEUTRAL_ANSWERS.slice(1)] })),
+          { answers: NEUTRAL_ANSWERS, userEmail: ADMIN }, { answers: NEUTRAL_ANSWERS, mode: "live" },
+        ]) {
+          expect((await answer(first, active.id, payload)).status(), JSON.stringify(payload)).toBe(400);
+        }
+        const float = await second.post(surveyResponsePath(active.id), {
+          data: '{"answers":[3.0,3,3,3,3,3,3,3,3,3]}', headers: { "content-type": "application/json" },
+        });
+        expect(float.status(), "an integral float in JSON is still a float").toBe(400);
+
+        const minimum = { answers: [1, 5, 1, 5, 1, 5, 1, 5, 1, 5] };
+        const concurrent = await Promise.all([answer(second, active.id, minimum), answer(second, active.id, minimum)]);
+        expect(concurrent.map((response) => response.status()).sort()).toEqual([201, 409]);
+        expect(await concurrent.find((response) => response.status() === 201)!.json()).toEqual({ submitted: true });
+        expect(await concurrent.find((response) => response.status() === 409)!.text()).toContain("Survey response already submitted");
+        expect((await answer(first, active.id, { answers: [5, 1, 5, 1, 5, 1, 5, 1, 5, 1] })).status()).toBe(201);
+        expect((await answer(third, active.id)).status()).toBe(201);
+        expect((await answer(fourth, active.id, { answers: [4, 2, 5, 1, 3, 3, 4, 2, 5, 4] })).status()).toBe(201);
+        expect(await (await second.get(SURVEY_AVAILABILITY)).json()).toMatchObject({
+          available: false, round: { id: active.id, hasResponded: true },
+        });
+        const aggregates = await (await admin.get(SURVEY_ROUNDS)).json();
+        expect(aggregates).toEqual({
+          mode: "simulation",
+          rounds: expect.arrayContaining([{ ...active, responseCount: 4, aggregateScore: 55.625 }, upcoming, closed]),
+        });
+        expect(aggregates.rounds).toHaveLength(3);
+
+        for (let index = 0; index < 20; index += 1) {
+          expect((await answer(limited, active.id + 10_000)).status()).toBe(404);
+        }
+        const refused = await answer(limited, active.id + 10_000);
+        expect(refused.status()).toBe(429);
+        expect(Number(refused.headers()["retry-after"])).toBeGreaterThan(0);
+        expect((await limited.get(SURVEY_AVAILABILITY)).status()).toBe(200);
+
+        expect(await nextDay()).toBe(tomorrow);
+        await insideService(false);
+        expect((await answer(first, upcoming.id)).status(), "the employee may answer another eligible round").toBe(201);
+        expect((await answer(limited, upcoming.id)).status(), "the same rate limit applies across rounds").toBe(429);
+        expect((await answer(third, active.id)).status(), "a duplicate is still refused after the round closes").toBe(409);
+        expect((await admin.post("/api/simulation", { data: { enabled: false } })).status()).toBe(200);
+        expect(await (await admin.get(SURVEY_ROUNDS)).json()).toEqual({ mode: "live", rounds: [] });
+        expect(await (await third.get(SURVEY_AVAILABILITY)).json()).toMatchObject({ mode: "live", available: false, round: null });
+        expect((await answer(third, active.id)).status()).toBe(404);
+      });
+    } finally {
+      await Promise.all([admin.dispose(), first.dispose(), ...staff.map((context) => context.dispose())]);
+    }
+  });
+
+  test("staff complete the Turkish survey when service is closed without blocking the register", async ({ browser }, testInfo) => {
+    test.setTimeout(120_000);
+    const apiAdmin = await apiAs(ADMIN, "admin");
+    const desktop = await browser.newContext({ reducedMotion: "reduce", viewport: { width: 1440, height: 900 } });
+    const mobile = await browser.newContext({
+      reducedMotion: "reduce", viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
+    });
+    const participant = "synthetic-survey-staff@queuebrew.test";
+    try {
+      await surveySimulation(apiAdmin, async ({ nextDay, insideService }) => {
+        const startDate = await nextDay();
+        const endDate = offsetDate(startDate, 1);
+        const admin = await desktop.newPage();
+        await signIn(desktop, ADMIN, "admin");
+        await admin.goto(surfaces.admin);
+        await admin.getByRole("button", { name: "Settings", exact: true }).click();
+        await hideDevOverlay(admin);
+        const settings = admin.getByRole("region", { name: "Staff usability survey" });
+        const create = settings.getByRole("button", { name: "Create survey round" });
+        await expect(create).toBeEnabled();
+        await expect(settings.getByText("Simulation rounds", { exact: true })).toBeVisible();
+        await settings.getByLabel("Start date").fill(endDate);
+        await settings.getByLabel("End date").fill(startDate);
+        await create.click();
+        await expect(settings.getByRole("alert")).toContainText("End date must be on or after the start date.");
+        await settings.getByLabel("Start date").fill(startDate);
+        await settings.getByLabel("End date").fill(endDate);
+        await expectSurveyLayout(admin, settings.locator("input, button"), "survey-settings-desktop");
+        await settings.screenshot({ path: testInfo.outputPath("survey-settings.png") });
+        await create.click();
+        const round = settings.getByRole("article", { name: `${startDate} to ${endDate}` });
+        await expect(round.getByText("Open", { exact: true })).toBeVisible();
+        await expect(round.getByText("No responses yet", { exact: true })).toBeVisible();
+
+        const staff = await mobile.newPage();
+        await signIn(mobile, participant, "staff");
+        const navigateStaff = async (reload = false) => {
+          const [availability] = await Promise.all([
+            staff.waitForResponse((response) => response.url().endsWith(SURVEY_AVAILABILITY) && response.ok()),
+            reload ? staff.reload() : staff.goto(surfaces.staff),
+          ]);
+          await hideDevOverlay(staff);
+          return availability.json();
+        };
+        const invitation = staff.getByRole("region", { name: "Short survey, 2 minutes" });
+        const payment = staff.getByRole("button", { name: "Payment done" });
+        const undo = staff.getByRole("button", { name: "Undo last payment" });
+        expect(await navigateStaff()).toMatchObject({ available: false, insideServiceHours: true });
+        await expect(payment).toBeVisible();
+        await expect(invitation).toHaveCount(0);
+        await staff.screenshot({ path: testInfo.outputPath("survey-during-service.png"), fullPage: true });
+
+        await insideService(false);
+        await expect(invitation).toBeVisible();
+        const paymentBox = (await payment.boundingBox())!;
+        const inviteBox = (await invitation.boundingBox())!;
+        expect(inviteBox.y, "the invitation follows the payment button in the layout").toBeGreaterThan(paymentBox.y + paymentBox.height);
+        await expectStaffTargets(staff);
+        await expectSurveyLayout(staff, invitation.getByRole("button"), "survey-invitation-phone");
+        await staff.screenshot({ path: testInfo.outputPath("survey-invitation.png"), fullPage: true });
+
+        await staff.getByRole("button", { name: "Increase party size" }).click();
+        await payment.click();
+        await expect(staff.getByText("Payment recorded for 2 people.")).toBeVisible();
+        await undo.click();
+        await expect(staff.getByText("Removed the last payment (2 people).")).toBeVisible();
+        await expect(staff.getByRole("region", { name: "Staffing today" })).toBeVisible();
+        await invitation.getByRole("button", { name: "Later", exact: true }).click();
+        await expect(invitation).toHaveCount(0);
+        expect(await navigateStaff(true)).toMatchObject({ available: true, serviceDate: startDate });
+        await expect(invitation).toHaveCount(0);
+
+        // A different signed-in employee using the same browser has a separate dismissal.
+        await signIn(mobile, "synthetic-survey-peer@queuebrew.test", "staff");
+        await navigateStaff(true);
+        await expect(invitation).toBeVisible();
+        await signIn(mobile, participant, "staff");
+        await navigateStaff(true);
+        await expect(invitation).toHaveCount(0);
+
+        expect(await nextDay()).toBe(endDate);
+        await insideService(false);
+        await expect(invitation).toBeVisible();
+        await staff.setViewportSize({ width: 320, height: 568 });
+        await expectSurveyLayout(staff, invitation.getByRole("button"), "survey-invitation-narrow");
+        await invitation.getByRole("button", { name: "Start", exact: true }).click();
+        const survey = staff.getByRole("region", { name: "Kısa anket" });
+        const next = survey.getByRole("button", { name: "İleri", exact: true });
+        const back = survey.getByRole("button", { name: "Geri", exact: true });
+        const finish = survey.getByRole("button", { name: "Gönder", exact: true });
+        const question = survey.getByRole("heading", { level: 3 });
+        const neutral = survey.getByRole("radio", { name: "3", exact: true });
+        await expect(survey.getByText("Soru 1 / 10", { exact: true })).toBeVisible();
+        await expect(question).toBeFocused();
+        await expect(survey.getByRole("radio")).toHaveCount(5);
+        await expect(survey.getByText("1 = Hiç katılmıyorum · 5 = Tamamen katılıyorum")).toBeVisible();
+        await expect(back).toBeDisabled();
+        await expect(next).toBeDisabled();
+        await expectSurveyLayout(staff, survey.locator("input[type=radio], button"), "survey-question-narrow");
+        await staff.screenshot({ path: testInfo.outputPath("survey-question-320.png"), fullPage: true });
+        await staff.setViewportSize({ width: 390, height: 844 });
+        await expectSurveyLayout(staff, survey.locator("input[type=radio], button"), "survey-question-phone");
+        await expect(payment).toBeEnabled();
+        await payment.click();
+        await expect(staff.getByText("Payment recorded for 1 person.")).toBeVisible();
+        await undo.click();
+        await expect(staff.getByText("Removed the last payment (1 person).")).toBeVisible();
+        await expect(survey.getByText("Soru 1 / 10", { exact: true })).toBeVisible();
+        await neutral.focus();
+        await staff.keyboard.press("Space");
+        await expect(neutral).toBeChecked();
+        await next.click();
+        await expect(survey.getByText("Soru 2 / 10", { exact: true })).toBeVisible();
+        await expect(question).toBeFocused();
+        await back.click();
+        await expect(survey.getByText("Soru 1 / 10", { exact: true })).toBeVisible();
+        await expect(neutral).toBeChecked();
+        const visitedQuestions = [await question.textContent()];
+        await next.click();
+        for (let step = 2; step <= 10; step += 1) {
+          await expect(survey.getByText(`Soru ${step} / 10`, { exact: true })).toBeVisible();
+          await expect(question).toHaveCount(1);
+          visitedQuestions.push(await question.textContent());
+          if (step === 5) {
+            await staff.screenshot({ path: testInfo.outputPath("survey-progress.png"), fullPage: true });
+          }
+          if (step === 10) await expect(finish).toBeDisabled();
+          await neutral.check();
+          if (step < 10) await next.click();
+        }
+        expect(new Set(visitedQuestions).size, "questions do not repeat during progress").toBe(10);
+        await finish.click();
+        await expect(survey.getByRole("status")).toHaveText("Yanıtınız için teşekkür ederiz.");
+        await expect(invitation).toHaveCount(0);
+        await expectSurveyLayout(staff, survey.getByRole("button"), "survey-thank-you");
+        await staff.screenshot({ path: testInfo.outputPath("survey-thank-you.png"), fullPage: true });
+        await survey.getByRole("button", { name: "Kasaya dön" }).click();
+        expect(await navigateStaff(true)).toMatchObject({ available: false, round: { hasResponded: true } });
+        await expect(invitation).toHaveCount(0);
+        await expect(payment).toBeEnabled();
+
+        const aggregate = await (await apiAdmin.get(SURVEY_ROUNDS)).json();
+        const saved = aggregate.rounds.find((item: { startDate: string }) => item.startDate === startDate);
+        expect(saved).toEqual({
+          id: expect.any(Number), startDate, endDate, status: "open", responseCount: 1, aggregateScore: 50,
+        });
+        await expect(round.getByText("50", { exact: true })).toBeVisible();
+        await expect(round.getByText("1", { exact: true })).toBeVisible();
+        await settings.screenshot({ path: testInfo.outputPath("survey-aggregate.png") });
+
+        const adminStaff = await desktop.newPage();
+        await adminStaff.goto(`${surfaces.admin}/staff`);
+        await hideDevOverlay(adminStaff);
+        const desktopInvitation = adminStaff.getByRole("region", { name: "Short survey, 2 minutes" });
+        await expect(desktopInvitation).toBeVisible();
+        await expectSurveyLayout(adminStaff, desktopInvitation.getByRole("button"), "survey-admin-staff-invitation");
+        await desktopInvitation.getByRole("button", { name: "Start", exact: true }).click();
+        const desktopSurvey = adminStaff.getByRole("region", { name: "Kısa anket" });
+        await expect(desktopSurvey.getByText("Soru 1 / 10", { exact: true })).toBeVisible();
+        await expectSurveyLayout(adminStaff, desktopSurvey.locator("input[type=radio], button"), "survey-admin-staff-question");
+        await adminStaff.screenshot({ path: testInfo.outputPath("survey-question-desktop.png"), fullPage: true });
+        await insideService(true);
+        await expect(desktopSurvey.getByRole("status")).toBeVisible();
+        await desktopSurvey.getByRole("button", { name: "Kasaya dön" }).click();
+        await expect(adminStaff.getByRole("button", { name: "Payment done" })).toBeEnabled();
+        await expect(desktopInvitation).toHaveCount(0);
+
+        expect(await nextDay()).toBe(offsetDate(endDate, 1));
+        await expect(round.getByText("Closed", { exact: true })).toBeVisible();
+      });
+    } finally {
+      await Promise.all([apiAdmin.dispose(), mobile.close(), desktop.close()]);
     }
   });
 });

@@ -216,6 +216,14 @@ Open [Swagger UI](http://localhost:8080/docs) on the local API for schemas. Brow
 
 `/api/` errors are plain text: `400` invalid input, `401` sign-in or sensor token required, `403` role too low, `409` conflicting transition or mode, `503` missing configuration.
 
+## Staff usability survey
+
+Create a round in **Admin → Settings → Staff usability survey**. Both dates are inclusive in the cafeteria timezone, and rounds in the same mode cannot overlap. Staff can answer once per round before opening or at or after closing. **Later** dismisses the invitation for the remainder of the cafeteria day in the current browser. A different browser has its own dismissal state.
+
+Live and simulation rounds are separate. Admin Settings reports the count and mean SUS score on a 0–100 scale. An unanswered round has no score. The API does not return individual answers, scores, or identities. An aggregate for a very small group can still reveal information about that group.
+
+The questionnaire uses Demirkol and Şeneler (2018), [SUS-TR Table A.2](https://dergipark.org.tr/tr/download/article-file/570831#page=16), pp. 252–253, DOI `10.29217/uujss.495`.
+
 ## Wait model
 
 The estimate answers "if I enter now, how many minutes will I queue?" for soup and side dish, main dish, and payment together, service excluded (service adds about 0.8 minutes). It comes from the Industrial Engineering hand-off of 29 Nov 2026 and needs only three inputs: the door entries of today, the day's shift plan, and the clock. The counters stay at the door; line-entrance and register counters are not needed.

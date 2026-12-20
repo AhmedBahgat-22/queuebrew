@@ -81,6 +81,7 @@ class DailyKpiTests(unittest.TestCase):
                     "meanWaitMinutes": 10,
                     "highestWaitMinutes": 13,
                     "shareOverAlert": 1 / 3,
+                    "modeledWithinServiceTarget": 0,
                     "matchedPayments": 2,
                     "registerMaeMinutes": 1.25,
                     "registerBiasMinutes": -0.25,

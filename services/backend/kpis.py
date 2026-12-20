@@ -8,6 +8,7 @@ import datamode
 import model
 import staffing
 import wait_model
+from arrival_kpis import SERVICE_TARGET_MINUTES, SERVICE_TARGET_SHARE
 from auth import require_admin
 from cafeteria import get_profile, minutes_of
 from config import HISTORY_DAYS
@@ -62,6 +63,9 @@ def get_kpis(days: int = Query(default=HISTORY_DAYS, ge=1, le=HISTORY_DAYS), _: 
                 "meanWaitMinutes": observations["meanWaitMinutes"],
                 "highestWaitMinutes": observations["highestWaitMinutes"],
                 "shareOverAlert": observations["shareOverAlert"],
+                "modeledWithinServiceTarget": (
+                    sum(wait <= SERVICE_TARGET_MINUTES for wait in waits) / len(waits) if waits else None
+                ),
                 "matchedPayments": check.get("count", 0),
                 "registerMaeMinutes": check.get("calibratedMaeMinutes"),
                 "registerBiasMinutes": check.get("calibratedBiasMinutes"),
@@ -70,4 +74,10 @@ def get_kpis(days: int = Query(default=HISTORY_DAYS, ge=1, le=HISTORY_DAYS), _: 
                 "partialDay": day == today and cutoff < closing,
             }
         )
-    return {"mode": mode, "waitAlertMinutes": profile.waitAlertMinutes, "days": result}
+    return {
+        "mode": mode,
+        "waitAlertMinutes": profile.waitAlertMinutes,
+        "serviceTargetMinutes": SERVICE_TARGET_MINUTES,
+        "serviceTargetShare": SERVICE_TARGET_SHARE,
+        "days": result,
+    }

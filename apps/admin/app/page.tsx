@@ -24,6 +24,7 @@ import { SettingsView } from "./settings";
 import { ShiftPlanEditor } from "./ShiftPlanEditor";
 import { SimulationPanel, useSimulationStatus } from "./SimulationPanel";
 import { StaffNowEditor } from "./StaffNowEditor";
+import { StopwatchValidation } from "./StopwatchValidation";
 import type { Dashboard, Estimate, HeatCell, ModelCheck } from "./types";
 
 type View = "dashboard" | "patterns" | "model" | "shifts" | "settings";
@@ -283,7 +284,7 @@ function EstimateNotes({ estimate }: { estimate: Estimate }) {
   );
 }
 
-function ModelView({ data, check }: { data: Dashboard; check: ModelCheck | null }) {
+function ModelView({ data, check, stopwatchMode }: { data: Dashboard; check: ModelCheck | null; stopwatchMode?: "live" | "simulation" }) {
   const estimate = data.estimate;
   const overall = check?.overall;
   return (
@@ -336,6 +337,7 @@ function ModelView({ data, check }: { data: Dashboard; check: ModelCheck | null 
           )}
         </div>
       </section>
+      {stopwatchMode && <StopwatchValidation key={stopwatchMode} mode={stopwatchMode} />}
       <section className={styles.analyticsSurface + " " + styles.planPanel}>
         <div className={styles.surfaceHeading}><h2>Long wait alert</h2><span>Staff console and dashboard</span></div>
         <div className={styles.analyticsInset + " " + styles.alertInset}>
@@ -512,7 +514,7 @@ function AdminDashboard() {
           </section>
         )}
 
-        {view === "model" && profile && <ModelView data={data} check={check} />}
+        {view === "model" && profile && <ModelView data={data} check={check} stopwatchMode={demoEnabled ? undefined : config?.mode} />}
 
         {view === "shifts" && config && <ShiftPlanEditor key={config.mode} config={config} onConfigChange={setConfig} />}
 

@@ -7,6 +7,7 @@ import datamode
 import model
 import simulation
 import staffing
+import stopwatch
 import wait_model
 from auth import ensure_bootstrap_admins, limit_admin_write, require_admin
 from auth import router as auth_router
@@ -92,6 +93,7 @@ app.include_router(observations_router)
 app.include_router(payments_router)
 app.include_router(shifts_router)
 app.include_router(surveys_router)
+app.include_router(stopwatch.router)
 
 
 @app.exception_handler(HTTPException)

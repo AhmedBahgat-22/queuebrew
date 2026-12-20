@@ -10,6 +10,8 @@ const coveredRoutes = [
   "GET /api/health",
   "GET /api/config",
   "GET /api/admin/kpis",
+  "GET /api/admin/occupancy",
+  "POST /api/admin/occupancy/baseline",
   "GET /api/admin/entry-history/{service_date}.csv",
   "GET /api/admin/kpis/arrival-coverage",
   "POST /api/admin/config",
@@ -41,6 +43,7 @@ const coveredRoutes = [
   "POST /api/observations",
   "POST /api/observations/heartbeat",
   "POST /api/simulation/observations",
+  "POST /api/simulation/occupancy",
   "GET /api/simulation",
   "POST /api/simulation",
   "GET /api/simulation/clock",
@@ -49,6 +52,10 @@ const coveredRoutes = [
   "GET /api/payments/today",
   "POST /api/simulation/payments",
   "GET /api/sus/availability",
+  "GET /api/push/config",
+  "POST /api/push/status",
+  "POST /api/push/subscription",
+  "POST /api/push/unsubscribe",
   "POST /api/sus/rounds/{roundId}/response",
 ].sort();
 const coveredPages: Record<keyof typeof surfaces, string[]> = {
@@ -1919,6 +1926,179 @@ test("admins inspect the supplied Arena scenarios and tally limitations", async 
       expect(results.violations).toEqual([]);
       await panel.screenshot({ path: testInfo.outputPath(`arena-${width}.png`) });
     }
+  } finally {
+    await context.close();
+  }
+});
+
+
+test("Phase 2 protects occupancy and browser push routes", async ({ request }) => {
+  const admin = await apiAs(ADMIN, "admin");
+  const staff = await apiAs("phase2-staff@queuebrew.test", "staff");
+  const student = await apiAs("phase2-student@queuebrew.test", "student");
+  const endpoint = "https://fcm.googleapis.com/fcm/send/phase2";
+  try {
+    expect((await request.get(apiURL + "/api/push/config")).status()).toBe(401);
+    expect((await student.get("/api/push/config")).status()).toBe(403);
+    expect((await student.post("/api/push/unsubscribe", { data: { endpoint } })).status()).toBe(403);
+    expect(await (await staff.get("/api/push/config")).json()).toEqual({ enabled: false, publicKey: "" });
+    expect(await (await staff.post("/api/push/status", { data: { endpoint } })).json()).toEqual({ subscribed: false });
+    expect(await (await staff.post("/api/push/unsubscribe", { data: { endpoint } })).json()).toEqual({ subscribed: false });
+    const keys = { p256dh: "A".repeat(87), auth: "A".repeat(22) };
+    expect((await staff.post("/api/push/subscription", { data: { endpoint, keys } })).status()).toBe(503);
+
+    expect((await staff.get("/api/admin/occupancy")).status()).toBe(403);
+    expect((await staff.post("/api/admin/occupancy/baseline", { data: { empty: true } })).status()).toBe(403);
+    expect((await admin.post("/api/admin/occupancy/baseline", { data: { empty: false } })).status()).toBe(400);
+    expect((await request.post(apiURL + "/api/simulation/occupancy", { data: {} })).status()).toBe(401);
+    const history = await (await admin.get("/api/admin/occupancy")).json();
+    expect(history.mode).toBe("live");
+    expect(history.cells.length).toBeGreaterThan(0);
+    expect(history.cells.every((cell: { peakPeople: number | null }) => cell.peakPeople === null)).toBe(true);
+
+    const streamId = crypto.randomUUID();
+    expect((await request.post(apiURL + "/api/observations/heartbeat", { headers: SENSOR, data: { streamId } })).status()).toBe(200);
+    expect((await admin.post("/api/admin/occupancy/baseline", { data: { empty: true } })).status()).toBe(200);
+  } finally {
+    await Promise.all([admin.dispose(), staff.dispose(), student.dispose()]);
+  }
+});
+
+test("Phase 2 shows simulation peaks, zero and unavailable in the existing Patterns grid", async ({ browser, request }, testInfo) => {
+  const admin = await apiAs(ADMIN, "admin");
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1300 } });
+  try {
+    const response = await admin.post("/api/simulation", { data: { enabled: true, speed: 300, paused: false, action: "restart-day" } });
+    expect(response.ok()).toBe(true);
+    await expect.poll(async () => {
+      const status = await (await admin.get("/api/simulation")).json();
+      return Number(status.localClock.slice(11, 16).replace(":", ""));
+    }, { timeout: 30_000 }).toBeGreaterThanOrEqual(1300);
+    const paused = await (await admin.post("/api/simulation", { data: { paused: true } })).json();
+    const day = paused.localClock.slice(0, 10);
+    const offset = paused.localClock.slice(-6);
+    const localTime = (hm: string) => day + "T" + hm + ":00" + offset;
+    const hours = [
+      { start: localTime("11:30"), through: localTime("12:00"), peakPeople: 8 },
+      { start: localTime("12:00"), through: localTime("13:00"), peakPeople: 0 },
+    ];
+    const publish = async (simulationEpoch: number) => request.post(apiURL + "/api/simulation/occupancy", {
+      headers: SENSOR, data: { simulationEpoch, hours },
+    });
+    expect((await publish(paused.epoch - 1)).status()).toBe(409);
+    expect((await publish(paused.epoch)).status()).toBe(200);
+    expect((await publish(paused.epoch)).status()).toBe(200);
+    await signIn(context, ADMIN, "admin");
+    const page = await context.newPage();
+    await page.goto(surfaces.admin);
+    await hideDevOverlay(page);
+    await page.getByRole("button", { name: "Patterns" }).click();
+    const region = page.getByRole("region", { name: "Historical occupancy" });
+    await expect(page.getByRole("heading", { name: "Entries by hour" })).toBeVisible();
+    await expect(region.getByText(/Simulated peak people inside/)).toBeVisible();
+    await expect(region.getByRole("cell", { name: /8 people inside at peak/ })).toBeVisible();
+    await expect(region.getByRole("cell", { name: /0 people inside at peak/ })).toBeVisible();
+    await expect(region.getByRole("cell", { name: /unavailable/ }).first()).toHaveText("?");
+    await region.screenshot({ path: testInfo.outputPath("occupancy-simulation.png") });
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+    const audit = await new AxeBuilder({ page }).include('[aria-labelledby="occupancy-heading"]')
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    expect(audit.violations).toEqual([]);
+  } finally {
+    await admin.post("/api/simulation", { data: { enabled: false } });
+    await Promise.all([admin.dispose(), context.close()]);
+  }
+});
+
+test("Phase 2 browser alerts handle permission and subscription and use the origin worker", async ({ browser }, testInfo) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  try {
+    await signIn(context, "phase2-browser@queuebrew.test", "staff");
+    await context.addInitScript(() => {
+      let permission: NotificationPermission = "default";
+      let prompts = 0;
+      let active: PushSubscription | null = null;
+      Object.defineProperty(Notification, "permission", { configurable: true, get: () => permission });
+      Notification.requestPermission = async () => {
+        prompts += 1;
+        permission = prompts === 1 ? "default" : "granted";
+        return permission;
+      };
+      PushManager.prototype.getSubscription = async () => active;
+      PushManager.prototype.subscribe = async (options) => {
+        const endpoint = "https://fcm.googleapis.com/fcm/send/synthetic-browser";
+        const subscription: PushSubscription = {
+          endpoint, expirationTime: null,
+          options: { applicationServerKey: null, userVisibleOnly: options?.userVisibleOnly ?? false },
+          getKey: () => null,
+          toJSON: () => ({ endpoint, expirationTime: null, keys: { p256dh: "synthetic", auth: "synthetic" } }),
+          unsubscribe: async () => { active = null; return true; },
+        };
+        active = subscription;
+        return subscription;
+      };
+    });
+    const page = await context.newPage();
+    await page.route("**/api/push/config", (route) => route.fulfill({ json: { enabled: true, publicKey: "BA" } }));
+    await page.route("**/api/push/subscription", async (route) => {
+      expect(route.request().postDataJSON().endpoint).toContain("synthetic-browser");
+      await route.fulfill({ json: { subscribed: true } });
+    });
+    await page.route("**/api/push/unsubscribe", async (route) => {
+      expect(route.request().postDataJSON().endpoint).toContain("synthetic-browser");
+      await route.fulfill({ json: { subscribed: false } });
+    });
+    await page.goto(surfaces.staff);
+    await hideDevOverlay(page);
+    const enable = page.getByRole("button", { name: "Enable browser alerts" });
+    await expect(enable).toBeEnabled();
+    expect(await page.evaluate(async () => {
+      const registration = await navigator.serviceWorker.ready;
+      return { scope: registration.scope, script: new URL(registration.active!.scriptURL).pathname };
+    })).toEqual({ scope: surfaces.staff + "/", script: "/sw.js" });
+    const manifest = await (await context.request.get(surfaces.staff + "/manifest.webmanifest")).json();
+    expect(manifest).toMatchObject({ start_url: "/", display: "standalone" });
+    const install = await context.newCDPSession(page);
+    expect(await install.send("Page.getInstallabilityErrors")).toEqual({ installabilityErrors: [] });
+
+    await enable.click();
+    await expect(page.getByText("Notification permission was not granted.")).toBeVisible();
+    await enable.click();
+    const disable = page.getByRole("button", { name: "Disable browser alerts" });
+    await expect(disable).toBeVisible();
+    await expect(page.getByText("Browser alerts enabled for live service.")).toBeVisible();
+    const card = page.getByRole("region", { name: "Today at the register" });
+    const audit = await new AxeBuilder({ page }).include('[aria-labelledby="stats-heading"]')
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    expect(audit.violations).toEqual([]);
+    await card.screenshot({ path: testInfo.outputPath("browser-alert-opt-in.png") });
+    await disable.click();
+    await expect(page.getByText("Browser alerts turned off.")).toBeVisible();
+    await expect(enable).toBeEnabled();
+
+    // Run the actual worker with a synthetic event and observe its platform notification call.
+    const worker = context.serviceWorkers().find((candidate) => candidate.url() === surfaces.staff + "/sw.js");
+    if (!worker) throw new Error("Staff service worker is missing");
+    const shown = await worker.evaluate(async () => {
+      const scope = self as unknown as { registration: ServiceWorkerRegistration };
+      const display = [] as { title: string; options?: NotificationOptions }[];
+      scope.registration.showNotification = async (title, options) => { display.push({ title, options }); };
+      const event = new Event("push");
+      let lifetime: Promise<unknown> | undefined;
+      Object.defineProperties(event, {
+        data: { value: { json: () => ({ title: "QueueBrew", body: "Synthetic live wait alert" }) } },
+        waitUntil: { value: (promise: Promise<unknown>) => { lifetime = promise; } },
+      });
+      self.dispatchEvent(event);
+      if (!lifetime) throw new Error("Push event did not request a notification");
+      await lifetime;
+      return display;
+    });
+    expect(shown).toEqual([{
+      title: "QueueBrew",
+      options: { body: "Synthetic live wait alert", icon: "/icon.svg", tag: "queuebrew-long-wait" },
+    }]);
   } finally {
     await context.close();
   }

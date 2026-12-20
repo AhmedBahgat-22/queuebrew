@@ -11,6 +11,8 @@ import datamode
 import historical_replay
 import kpis
 import model
+import notifications
+import occupancy
 import shift_comparison
 import simulation
 import staffing
@@ -69,10 +71,13 @@ async def warm_register_check() -> None:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     validate_runtime_config()
+    push_enabled = notifications.configured()
     initialize_database()
     ensure_bootstrap_admins()
     await asyncio.to_thread(warm_up_wait_model)
     tasks = [asyncio.create_task(simulation.run_clock()), asyncio.create_task(warm_register_check())]
+    if push_enabled:
+        tasks.append(asyncio.create_task(notifications.run_alerts()))
     try:
         yield
     finally:
@@ -110,6 +115,8 @@ app.include_router(station_work.router)
 app.include_router(counter_coverage.router)
 app.include_router(arrival_kpis.router)
 app.include_router(historical_replay.router)
+app.include_router(notifications.router)
+app.include_router(occupancy.router)
 
 
 @app.exception_handler(HTTPException)

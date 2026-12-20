@@ -35,11 +35,14 @@ class ObservationInput(BaseModel):
     departures: int = Field(default=0, ge=0, le=MAX_CROSSINGS, strict=True)
     eventId: UUID | None = None
     capturedAt: AwareDatetime | None = None
+    streamId: UUID | None = None
 
     @model_validator(mode="after")
     def not_empty(self):
         if self.arrivals == 0 and self.departures == 0:
             raise ValueError("Empty observation")
+        if self.streamId is not None and (self.capturedAt is None or self.eventId is None):
+            raise ValueError("A counter stream requires a timestamp and event ID")
         return self
 
 
@@ -120,8 +123,9 @@ def add_observation(payload: ObservationInput):
         raise HTTPException(400, "Capture timestamp must precede receipt by at most five minutes and have an event ID")
     with connection() as db:
         inserted = db.execute(
-            """INSERT INTO observations (recorded_at, arrivals, departures, event_id, source, captured_at, available_at)
-               VALUES (?, ?, ?, ?, 'sensor', ?, ?)
+            """INSERT INTO observations (recorded_at, arrivals, departures, event_id, source, captured_at, available_at,
+                counter_stream_id)
+               VALUES (?, ?, ?, ?, 'sensor', ?, ?, ?)
                ON CONFLICT(event_id) WHERE event_id IS NOT NULL DO NOTHING
                RETURNING id""",
             (
@@ -131,6 +135,7 @@ def add_observation(payload: ObservationInput):
                 str(payload.eventId) if payload.eventId else None,
                 clock.iso(captured) if captured else None,
                 clock.iso(received),
+                str(payload.streamId) if payload.streamId else None,
             ),
         ).fetchone()
     if inserted is None:

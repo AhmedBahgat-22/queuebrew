@@ -1,4 +1,6 @@
+import csv
 from datetime import date, datetime
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
@@ -7,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 import clock
 import database
+import historical_replay
 import shift_comparison
 import staffing
 from cafeteria import default_profile
@@ -57,18 +60,26 @@ class PlanComparisonTests(TestCase):
         self.enterContext(patch.object(database, "DATABASE_PATH", Path(folder) / "queuebrew.sqlite3"))
         self.profile = default_profile()
         self.enterContext(patch.object(shift_comparison, "get_profile", return_value=self.profile))
+        self.enterContext(patch.object(historical_replay, "get_profile", return_value=self.profile))
         self.mode = self.enterContext(patch.object(shift_comparison.datamode, "current_mode", return_value="live"))
+        self.enterContext(
+            patch.object(
+                historical_replay, "replay_clock", return_value=(datetime.fromisoformat("2026-10-06T14:00:00+03:00"), 3)
+            )
+        )
         database.initialize_database()
 
     def add_entries(self, rows):
         zone = ZoneInfo(self.profile.timezone)
+        entries = []
+        for at, count, source in rows:
+            recorded = clock.iso(datetime.fromisoformat(at).replace(tzinfo=zone))
+            entries.append((recorded, count, source, recorded, 2 if source == "simulation" else None))
         with database.connection() as db:
             db.executemany(
-                "INSERT INTO observations(recorded_at, arrivals, departures, source) VALUES (?, ?, 0, ?)",
-                [
-                    (clock.iso(datetime.fromisoformat(at).replace(tzinfo=zone)), count, source)
-                    for at, count, source in rows
-                ],
+                """INSERT INTO observations(recorded_at, arrivals, departures, source, available_at, simulation_epoch)
+                   VALUES (?, ?, 0, ?, ?, ?)""",
+                entries,
             )
 
     def test_shared_cohort_percentile_strict_alert_and_staff_minutes(self):
@@ -131,6 +142,47 @@ class PlanComparisonTests(TestCase):
         self.assertEqual(simulated["plans"][0]["halfHours"][0]["recordedEntries"], 4)
         with database.connection() as db:
             self.assertEqual(list(db.iterdump()), before)
+
+    def test_full_day_replay_and_export_use_only_the_same_simulation_epoch(self):
+        self.mode.return_value = "simulation"
+        recorded = clock.iso(datetime.fromisoformat(f"{DAY}T11:45:00+03:00"))
+        with database.connection() as db:
+            db.executemany(
+                """INSERT INTO observations(recorded_at, arrivals, departures, source, available_at, simulation_epoch)
+                   VALUES (?, ?, 0, 'simulation', ?, ?)""",
+                [(recorded, 3, recorded, 1), (recorded, 5, recorded, 2)],
+            )
+            before = list(db.iterdump())
+
+        result = shift_comparison.compare_shift_plans(comparison([], ADDED_STAFF), ADMIN)
+        export = historical_replay.arrival_export(DAY, None, ADMIN)
+        exported = sum(int(row["arrival_count"]) for row in csv.DictReader(StringIO(export.body.decode())))
+        self.assertEqual(exported, 5)
+        for plan in result["plans"]:
+            self.assertEqual(sum(row["recordedEntries"] for row in plan["halfHours"]), exported)
+        self.assertEqual(result["replayThrough"], export.headers["x-queuebrew-replay-through"])
+        with database.connection() as db:
+            self.assertEqual(list(db.iterdump()), before)
+
+    def test_live_replay_and_export_use_capture_time_only_after_receipt(self):
+        captured = clock.iso(datetime.fromisoformat(f"{DAY}T11:59:00+03:00"))
+        received = clock.iso(datetime.fromisoformat(f"{DAY}T12:04:00+03:00"))
+        with database.connection() as db:
+            db.execute(
+                """INSERT INTO observations(recorded_at, arrivals, departures, source, captured_at, available_at)
+                   VALUES (?, 4, 0, 'sensor', ?, ?)""",
+                (received, captured, received),
+            )
+        for cutoff, expected in [(None, 4), ("12:00", 0), ("12:05", 4)]:
+            with self.subTest(cutoff=cutoff):
+                result = shift_comparison.compare_shift_plans(comparison([]).model_copy(update={"asOf": cutoff}), ADMIN)
+                export = historical_replay.arrival_export(DAY, cutoff, ADMIN)
+                rows = list(csv.DictReader(StringIO(export.body.decode())))
+                self.assertEqual(sum(int(row["arrival_count"]) for row in rows), expected)
+                if rows:
+                    self.assertEqual(rows[0]["entry_time"], captured)
+                self.assertEqual(result["plans"][0]["halfHours"][0]["recordedEntries"], expected)
+                self.assertEqual(result["replayThrough"], export.headers["x-queuebrew-replay-through"])
 
     def test_missing_model_retains_recorded_entry_count_and_cost(self):
         self.add_entries([(f"{DAY}T11:45:00", 3, "sensor")])

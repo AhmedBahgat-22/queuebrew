@@ -32,12 +32,12 @@ class CoverageTest(unittest.TestCase):
         with closing(connect(":memory:")) as db:
             db.row_factory = Row
             db.executescript("""
-                CREATE TABLE observations (source TEXT, recorded_at TEXT, arrivals INTEGER);
+                CREATE TABLE observations (source TEXT, recorded_at TEXT, arrivals INTEGER, captured_at TEXT, available_at TEXT);
                 CREATE TABLE stopwatch_pairs (entry_at TEXT, payment_at TEXT);
                 CREATE TABLE counter_coverage (start_at TEXT, through_at TEXT);
                 INSERT INTO counter_coverage VALUES
                     ('2026-11-30T08:30:00.000000Z', '2026-11-30T09:00:00.000000Z');
-                INSERT INTO observations VALUES ('simulation', '2026-11-30T08:32:00.000000Z', 12);
+                INSERT INTO observations (source, recorded_at, arrivals) VALUES ('simulation', '2026-11-30T08:32:00.000000Z', 12);
                 INSERT INTO stopwatch_pairs VALUES
                     ('2026-11-30T08:31:00.000000Z', '2026-11-30T08:35:00.000000Z'),
                     ('2026-11-30T08:32:00.000000Z', '2026-11-30T08:42:00.000000Z');

@@ -6,6 +6,7 @@ import arrival_kpis
 import clock
 import counter_coverage
 import datamode
+import historical_replay
 import kpis
 import model
 import shift_comparison
@@ -104,6 +105,7 @@ app.include_router(shift_comparison.router)
 app.include_router(station_work.router)
 app.include_router(counter_coverage.router)
 app.include_router(arrival_kpis.router)
+app.include_router(historical_replay.router)
 
 
 @app.exception_handler(HTTPException)

@@ -37,8 +37,10 @@ def forecast_windows(db: Connection, profile, day: date, now: datetime, mode: da
             forecast = full * (through - start) / (finish - start) if full is not None else None
             count = db.execute(
                 """SELECT COALESCE(SUM(arrivals), 0) FROM observations
-                   WHERE source = ? AND recorded_at >= ? AND recorded_at < ?""",
-                (datamode.SOURCES[mode], clock.iso(start), clock.iso(through)),
+                   WHERE source = ? AND recorded_at >= ?
+                         AND COALESCE(captured_at, recorded_at) >= ? AND COALESCE(captured_at, recorded_at) < ?
+                         AND COALESCE(available_at, recorded_at) <= ?""",
+                (datamode.SOURCES[mode], clock.iso(start), clock.iso(start), clock.iso(through), clock.iso(now)),
             ).fetchone()[0]
             if mode == "live" and covers(db, start, through):
                 state = "confirmed"

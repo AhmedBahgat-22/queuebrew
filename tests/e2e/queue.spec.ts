@@ -10,6 +10,7 @@ const coveredRoutes = [
   "GET /api/health",
   "GET /api/config",
   "GET /api/admin/kpis",
+  "GET /api/admin/entry-history/{service_date}.csv",
   "GET /api/admin/kpis/arrival-coverage",
   "POST /api/admin/config",
   "GET /api/admin/model",
@@ -1810,5 +1811,52 @@ test("admins distinguish arrival coverage from a zero count", async ({ browser, 
     }
   } finally {
     await context.close();
+  }
+});
+
+test("admins replay and export only arrivals available at the selected local cutoff", async ({ browser, request }, testInfo) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const api = context.request;
+  const root = surfaces.admin;
+  const admin = "replay-admin@queuebrew.test";
+  try {
+    expect((await api.post(root + "/api/auth/dev-login", { data: { email: admin, role: "admin" } })).status()).toBe(200);
+    const response = await api.post(root + "/api/simulation", { data: { enabled: true, action: "next-day", paused: true } });
+    expect(response.status()).toBe(200);
+    const time = await response.json();
+    const date = String(time.localClock).slice(0, 10);
+    const opening = String(time.localClock).slice(11, 16);
+    const afterOpening = new Date(Date.parse(time.clock) + 45_000).toISOString();
+    expect((await request.post(apiURL + "/api/simulation/observations", { headers: SENSOR, data: {
+      eventId: crypto.randomUUID(), simulationEpoch: time.epoch,
+      entries: [{ recordedAt: time.clock, arrivals: 5 }, { recordedAt: afterOpening, arrivals: 7 }],
+    } })).status()).toBe(201);
+    const anonymous = await request.get(apiURL + `/api/admin/entry-history/${date}.csv`);
+    expect(anonymous.status()).toBe(401);
+    const page = await context.newPage();
+    await page.goto(root);
+    await page.getByRole("button", { name: "Shifts", exact: true }).click();
+    const panel = page.getByRole("region", { name: "Plan comparison" });
+    await panel.getByLabel("As of (local time)").fill(opening);
+    await panel.getByRole("button", { name: "Compare plans" }).press("Enter");
+    const result = panel.getByRole("region", { name: "Comparison results" });
+    await expect(result).toContainText("Recorded arrivals available as of");
+    await expect(result).toContainText("Recorded entries: 5");
+    const link = (await panel.getByRole("link", { name: "Download anonymous arrivals CSV" }).getAttribute("href"))!;
+    const exportResponse = await api.get(root + link);
+    expect(exportResponse.status()).toBe(200);
+    const lines = (await exportResponse.text()).split(/\r?\n/).filter(Boolean);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toBe("entry_time,arrival_count,available_at");
+    expect(lines[1].split(",")[1]).toBe("5");
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      const result = await new AxeBuilder({ page }).include('[aria-labelledby="compare-plans-heading"]')
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+      expect(result.violations).toEqual([]);
+      await panel.screenshot({ path: testInfo.outputPath(`replay-${width}.png`) });
+    }
+  } finally {
+    try { await api.post(root + "/api/simulation", { data: { enabled: false } }); } finally { await context.close(); }
   }
 });

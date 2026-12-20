@@ -29,7 +29,7 @@ VENDOR_IDS = {0x2341, 0x2A03, 0x1A86, 0x0403} | {
 
 
 def send_event(event: dict) -> None:
-    if set(event) != {"arrivals", "departures", "eventId"}:
+    if set(event) - {"capturedAt"} != {"arrivals", "departures", "eventId"}:
         raise ValueError("Unexpected sensor event fields")
     arrivals, departures = event["arrivals"], event["departures"]
     if (
@@ -153,6 +153,7 @@ def main(stop: Event | None = None) -> None:
                                 stream_id = str(uuid.uuid4())
                             continue
                         event["eventId"] = str(uuid.uuid4())
+                        event["capturedAt"] = datetime.now(UTC).isoformat()
                         for attempt in range(5):
                             try:
                                 send_event(event)
@@ -249,7 +250,7 @@ def run_simulation(stop: Event | None = None, poll_seconds: float = 0.5) -> None
                 key=lambda item: item["recordedAt"],
             )
             last_time = crossings[-1]["recordedAt"][11:19]
-            batch = {"eventId": str(uuid.uuid4()), "entries": crossings}
+            batch = {"eventId": str(uuid.uuid4()), "entries": crossings, "simulationEpoch": epoch}
             deliver(batch, f"{len(entries)} entries, {len(exits)} exits up to {last_time} UTC", post_entries)
         payments = circuit.take_payments()
         if payments:

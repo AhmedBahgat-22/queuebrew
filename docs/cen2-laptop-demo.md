@@ -69,9 +69,9 @@ $batch = @{
     eventId = [guid]::NewGuid().ToString()
     simulationEpoch = $later.epoch
     entries = @(
-        @{ recordedAt = ('{0}T11:55:00{1}' -f $demoDate, $demoOffset); departures = 5 },
+        @{ recordedAt = ('{0}T11:55:00{1}' -f $demoDate, $demoOffset); arrivals = 0; departures = 5 },
         @{ recordedAt = ('{0}T12:10:00{1}' -f $demoDate, $demoOffset); arrivals = 7 },
-        @{ recordedAt = ('{0}T12:45:00{1}' -f $demoDate, $demoOffset); departures = 7 }
+        @{ recordedAt = ('{0}T12:45:00{1}' -f $demoDate, $demoOffset); arrivals = 0; departures = 7 }
     )
 } | ConvertTo-Json -Depth 5
 Invoke-RestMethod "$demoApi/simulation/observations" -Method Post -Headers $demoHeaders -ContentType 'application/json' -Body $batch

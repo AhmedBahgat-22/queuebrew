@@ -11,7 +11,7 @@ py -3.13 scripts/validate_ie_waits.py --entries .\anonymous-arrivals.csv --sampl
 
 The report separates entry-to-payment time from adjusted queue time and predicted queue wait, summarizes MAE, RMSE, signed bias and the adjusted share within five minutes, and records exclusions. It uses the supplied IE model without further training. Each matched entrance is used once and a predictor sees only entries available by the sample time. A single-day sample does not establish field accuracy at other dates or menus.
 
-For usability, record your Task 7 elapsed milliseconds and convert them to seconds when completing the blank task sheet. Keep outcome or assistance labels with anonymous codes and treat incomplete and stopped attempts separately. Use the existing Turkish SUS workflow for questionnaires.
+For usability, record your Task 7 elapsed milliseconds and convert them to seconds when completing the blank task sheet. Keep outcome or assistance labels with anonymous codes and treat incomplete and stopped attempts separately. Use the in-app Turkish SUS workflow for questionnaires. The [Turkish facilitator and participant sheet](cen3-staff-session-tr.md), [printable timing sheet](templates/cen3-task-timing-tr.md), and [anonymous task CSV](templates/report4-usability-tasks.csv) are included for the same four tasks. Record which questionnaire wording was used and keep scores from different forms separate.
 
 ```powershell
 py -3.13 scripts/summarize_cen3_tasks.py .\anonymous-task-sheet.csv
